@@ -308,6 +308,7 @@ nav.tabs .grp.us{color:var(--accent)}
 @media (max-width:600px){.gwcoachmain{grid-template-columns:1fr;justify-items:center}}
 .gwbigstatus{font-size:18px;font-weight:600}
 .gwseq span.done{border-color:var(--ok);color:var(--ok)}
+#p-werkstatt input[type=url]{font:500 15px var(--body);background:var(--surface-2);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:8px 10px;min-height:42px}
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -2894,6 +2895,13 @@ async function runSelfTests() {
     await ft("Ablauf: Einstufung, Niveau und Üben mit MAUS gehen nach Erfolg automatisch weiter", async () => { const w0 = who; setWho("kristina"); const g = gwP(); g.inst = "gitarre"; g.mastery = {}; g.placed = {}; [0, 1, 2].forEach(i => gwPlaceStage("gitarre", i)); g.placed.gitarre = Date.now(); const L = gwLevel("gitarre"); gwCo.inst = "gitarre"; Object.assign(gwCo, { plan: gwCoPlan("gitarre"), idx: 0, streak: 0, fails: 0, pos: 0 }); const t0 = gwCoTask(), first = gwName(t0.c);
       gwCoOutcome("gitarre", { ok: false, problems: [{ i: 3, kind: "fret", heard: 63, want: 62, sev: "fail" }], marks: [null, null, null, "bad", null, null], fails: 1 }); const afterFail = gwCo.idx; for (let k = 0; k < t0.need; k++) gwCoOutcome("gitarre", { ok: true, problems: [], marks: null, fails: 0 }); await new Promise(r => setTimeout(r, 1700)); const ok = L.stage === 3 && L.name === "Lagerfeuer" && first === "Dm" && afterFail === 0 && gwCo.idx === 1 && gwKnows("gitarre", t0.c); setWho(w0); return { ok, detail: `Niveau ${L.name}, Etappe ${L.stage + 1}, erste Aufgabe ${first}, nach Erfolg Aufgabe ${gwCo.idx + 1}` }; });
     await ft("Ablauf: Lieblingslied eingeben, Griffe lernen, Fortschritt und Rekord werden gespeichert", () => { const w0 = who; setWho("kristina"); const g = gwP(); g.inst = "gitarre"; g.songs = [{ id: "s_t", title: "Test", text: "Em Am Em Am", capo: 0, simple: false }]; g.mastery = {}; g.changes = {}; const st0 = gwSongStatus(g.songs[0], "gitarre"); ["Em", "Am"].forEach(n => { for (let i = 0; i < 3; i++) gwCredit("gitarre", gwParse(n, true), "Test"); }); const st1 = gwSongStatus(g.songs[0], "gitarre"); gwChg.count = 22; gwChgFinish("gitarre", gwParse("Em", true), gwParse("Am", true), 60, false); const rec = g.changes.gitarre[gwPairKey("gitarre", gwParse("Em", true), gwParse("Am", true))]; const saved = JSON.parse(store.get("maus.profiles")).kristina.gw; setWho(w0); return { ok: st0.known.length === 0 && st1.missing.length === 0 && rec.best === 22 && saved.songs.length === 1, detail: `vorher ${st0.known.length}/2, nachher ${st1.known.length}/2 Griffe, Rekord ${rec.best}` }; });
+    await ft("Akkord-Import: kopiertes Akkordblatt wird zu Titel, Kapo, Abschnitten und Akkorden, Text wird nicht gespeichert", () => {
+      const sheet = "Menü  Kurse  Foren\nTestlied Chords by Beispielband\nTuning: E A D G B E\nKey: Am\nCapo: 3rd fret\n\n[Intro]\nAm   F   C   G\n\n[Verse 1]\nAm                 F\nein ausgedachter Satz zum Testen\nC          G    (x2)\n\n[Chorus]\nF        G         Am\nnoch ein erfundener Refrain\n\n[Verse 2]\nAm  F\nweitere Worte\n[Chorus]\nPrint  Report bad tab";
+      const x = gwImportSheet(sheet), tags = gwImportSheet("[tab][ch]Dm[/ch]   [ch]Bb[/ch]\nWorte im Satz[/tab]"), cp = gwImportSheet("{title: Pro Lied}\n{capo: 2}\n{start_of_chorus}\n[G]Ein Text zum [D]Test\n{end_of_chorus}");
+      const s = { capo: x.capo, text: x.text, simple: false }, shapes = gwSongShapes(s, "gitarre").map(gwName).join(" ");
+      const ok = x.title === "Testlied" && x.artist === "Beispielband" && x.capo === 3 && x.sections.map(q => q.label).join(",") === "Intro,Strophe 1,Refrain,Strophe 2,Refrain" && shapes === "Am F C G" && !/Satz|Refrain$/.test(x.text.replace(/^Refrain:/gm, "")) && tags.text === "Dm Bb" && cp.title === "Pro Lied" && cp.text === "Refrain: A E";
+      return { ok, detail: `„${x.title}“ von ${x.artist}, Kapo ${x.capo}, Griffe ${shapes}, ${x.lyricLines} Textzeilen verworfen; [ch]-Tags: ${tags.text}; ChordPro: ${cp.text}` };
+    });
     await ft("Ablauf: erster Gitarrenakkord klingt, auch wenn noch nie Ton lief", () => { const keep = { c: ctx, m: master }; ctx = null; master = null; try { strum({ root: 0, q: "" }); return { ok: !!ctx && !!master, detail: "Audio wurde beim ersten Anschlag gestartet" }; } finally { if (ctx && ctx !== keep.c) ctx.close(); ctx = keep.c; master = keep.m; } });
     await ft("Ablauf: Mikrofon ignoriert die eigenen Vorspieltöne", () => { const had = live.stream; live.stream = live.stream || {}; live.muteUntil = 0; const c = audio(); playNote(c, master, "floete", 69, c.currentTime + .05, .5, 0.0001); const gated = live.muteUntil > c.currentTime + .5; if (!had) live.stream = null; live.muteUntil = 0; return { ok: gated, detail: gated ? "Pause bis kurz nach dem Vorspielton" : "keine Pause" }; });
     await ft("Ablauf: Klavier-Lied verlangt die richtige Oktave", () => { const k0 = noteHandler; pn.song = [60, 62, 64]; pn.durs = [1, 1, 2]; pn.idx = 0; pn.errors = 0; pn.times = []; pianoPress(72, "midi"); const afterWrong = pn.idx; pianoPress(60, "midi"); const afterRight = pn.idx; pn.song = null; noteHandler = k0; return { ok: afterWrong === 0 && afterRight === 1, detail: "C5 statt C4 wird nicht gezählt" }; });
@@ -3279,9 +3287,9 @@ function gwRender() {
   gwStatsRender();
   const tabs = $("#gwTabs"); tabs.innerHTML = "";
   if (!gwUI.view) gwUI.view = g.tab || "ueben";
-  [["ueben", "Üben mit MAUS"], ["reise", "Griff-Reise"], ["griffe", "Alle Griffe"], ["lieder", "Meine Lieder"], ["wechsel", "Wechsel-Training"]].forEach(([id, t]) => { const b = el("button", { class: "btn", type: "button", text: t, "aria-pressed": (gwUI.view === id || (id === "lieder" && ["song", "edit"].includes(gwUI.view))) ? "true" : "false" }); b.onclick = () => { if (jam.on) jamStop(); gwEarStop(); gwUI.view = id; g.tab = id; gwSave(); gwUI.focus = null; gwRender(); }; tabs.append(b); });
+  [["ueben", "Üben mit MAUS"], ["reise", "Griff-Reise"], ["griffe", "Alle Griffe"], ["lieder", "Meine Lieder"], ["wechsel", "Wechsel-Training"]].forEach(([id, t]) => { const b = el("button", { class: "btn", type: "button", text: t, "aria-pressed": (gwUI.view === id || (id === "lieder" && ["song", "edit", "import"].includes(gwUI.view))) ? "true" : "false" }); b.onclick = () => { if (jam.on) jamStop(); gwEarStop(); gwUI.view = id; g.tab = id; gwSave(); gwUI.focus = null; gwRender(); }; tabs.append(b); });
   const v = $("#gwView"); v.innerHTML = "";
-  ({ ueben: gwViewCoach, reise: gwViewStages, griffe: gwViewAll, lieder: gwViewSongs, song: gwViewSong, edit: gwViewEdit, wechsel: gwViewChanges }[gwUI.view] || gwViewStages)(v, inst);
+  ({ import: gwViewImport, ueben: gwViewCoach, reise: gwViewStages, griffe: gwViewAll, lieder: gwViewSongs, song: gwViewSong, edit: gwViewEdit, wechsel: gwViewChanges }[gwUI.view] || gwViewStages)(v, inst);
 }
 function gwFocusBox(host) { const b = el("div", { id: "gwFocus" }); host.append(b); if (gwUI.focus) gwFocusRender(); return b; }
 function gwOpen(c, scroll = true) { gwEarStop(); gwUI.focus = c; gwUI.variant = 0; gwFocusRender(); const inst = gwInst(); const mv = gwMain(inst, c); if (mv) gwStrum(inst, mv); if (scroll) $("#gwFocus")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
@@ -3361,7 +3369,7 @@ function gwViewAll(v, inst) {
 }
 function gwViewSongs(v, inst) {
   const g = gwP();
-  v.append(el("div", { class: "row", style: "justify-content:space-between;align-items:center" }, el("p", { class: "lead", style: "margin:0", text: "Deine Lieblingslieder zum Üben. Trag Titel und Akkorde ein, MAUS zeigt dir alle Griffe und spielt mit." }), el("button", { class: "btn primary", type: "button", onclick: () => { gwUI.edit = { id: null, title: "", artist: "", tempo: 80, text: "" }; gwUI.view = "edit"; gwRender(); } }, document.createTextNode("+ Neues Lied"))));
+  v.append(el("div", { class: "row", style: "justify-content:space-between;align-items:center" }, el("p", { class: "lead", style: "margin:0", text: "Deine Lieblingslieder zum Üben. Trag Titel und Akkorde ein, MAUS zeigt dir alle Griffe und spielt mit." }), el("div", { class: "row" }, el("button", { class: "btn primary", type: "button", onclick: () => { gwUI.view = "import"; gwRender(); } }, document.createTextNode("📋 Akkorde importieren")), el("button", { class: "btn", type: "button", onclick: () => { gwUI.edit = { id: null, title: "", artist: "", tempo: 80, text: "" }; gwUI.view = "edit"; gwRender(); } }, document.createTextNode("+ Selbst eintippen")))));
   if (!g.songs.length) { v.append(el("div", { class: "box" }, el("p", { text: "Noch keine Lieder. Leg dein erstes Lieblingslied an, zum Beispiel mit den Akkorden aus einem Akkordbuch oder von einer Akkord-Webseite." }), el("button", { class: "btn", type: "button", text: "Beispiel-Lieder hinzufügen (Volkslieder)", onclick: () => { GW_EXAMPLES.forEach(e => g.songs.push(Object.assign({ id: "s_" + uid(), capo: 0, simple: false, created: Date.now(), example: true }, e))); gwSave(); gwRender(); } }))); return; }
   const list = el("div", { class: "people" }); v.append(list);
   g.songs.forEach(s => {
@@ -3417,6 +3425,7 @@ function gwViewSong(v, inst) {
   let hardest = null; for (let i = 0; i + 1 < seq.length; i++) { const a = seq[i], b = seq[i + 1]; if (a.root === b.root && a.q === b.q) continue; const k = gwPairKey(inst, a, b), rec = (g.changes[inst] || {})[k]?.best || 0; const cost = (gwMain(inst, a)?.lvl || 3) + (gwMain(inst, b)?.lvl || 3) - rec / 10; if (!hardest || cost > hardest.cost) hardest = { a, b, cost }; }
   const row = el("div", { class: "row" });
   row.append(el("button", { class: "btn primary big", type: "button", onclick: () => gwPlayerOpen(seqBox, seq, inst, s.title, s.tempo) }, icon("play"), document.createTextNode("Mitspielen")));
+  row.append(el("button", { class: "btn rec", type: "button", onclick: () => gwCoStartSong(s, inst) }, icon("mic"), document.createTextNode("Mit MAUS üben (hört zu)")));
   if (hardest) row.append(el("button", { class: "btn", type: "button", text: `Schwierigsten Wechsel üben: ${gwName(hardest.a)} ↔ ${gwName(hardest.b)}`, onclick: () => { gwUI.chg = [hardest.a, hardest.b]; gwUI.view = "wechsel"; gwRender(); } }));
   seqBox.append(row, el("div", { class: "gwplayerhost" }));
   const del = el("div", { class: "row", style: "margin-top:16px" }); const db = el("button", { class: "btn small", type: "button", text: "Lied löschen" });
@@ -3861,6 +3870,131 @@ function gwFocusListen(inst, c, v) {
     if (!ok) { setStatus("#gwFStatus", NO_MIC + " Ohne Mikrofon: Drück „Klappt“, wenn der Griff sauber klingt.", "err"); return; }
     $("#gwFMic")?.classList.add("on"); if (!$("#gwFStatus").classList.contains("ok")) setStatus("#gwFStatus", "● MAUS hört zu. Schlag den Griff an. Ich sage dir, welche Saite noch nicht passt.");
   });
+}
+
+/* ---------- import a chord sheet (copied from a chord website) ----------
+   Keeps only title, artist, capo, section names and chords. Lyrics are read to find the
+   chords and then thrown away: nothing of the text is stored. */
+const GW_SEC = [[/^(intro|einleitung)/i, "Intro"], [/^(pre[- ]?chorus|vor[- ]?refrain|prechorus)/i, "Vor-Refrain"], [/^(chorus|refrain|hook)/i, "Refrain"], [/^(verse|strophe|vers)/i, "Strophe"], [/^(bridge|br[üu]cke)/i, "Bridge"], [/^(outro|ende|schluss|coda)/i, "Outro"], [/^(interlude|instrumental|zwischenspiel|solo|break)/i, "Zwischenspiel"], [/^(post[- ]?chorus)/i, "Nach-Refrain"]];
+const GW_CHORD_RE = /^\(?([A-H](?:#|b|♯|♭)?)(m|min|maj|M|dim|aug|sus|add|°|ø|\+|-)?(\d{0,2})(sus[24]?|add\d{1,2}|maj\d{0,2}|b5|#5|b9|#9|#11|b13|\d{0,2})?(?:\/[A-H](?:#|b|♯|♭)?)?\)?\*?$/;
+/* unambiguous for storage: H is always H, Bb always Bb, whatever the B setting is */
+function gwStoreName(c) { return ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "H"][c.root] + (c.q || ""); }
+function gwIsChordTok(t) { return GW_CHORD_RE.test(t) && !!gwParse(t.replace(/[()*]/g, ""), true); }
+function gwSecName(raw) {
+  const s = raw.replace(/[\[\]{}():]/g, " ").trim(); for (const [re, n] of GW_SEC) if (re.test(s)) { const num = s.match(/\d+/); return n === "Strophe" && num ? `Strophe ${num[0]}` : n; }
+  return null;
+}
+function gwImportSheet(raw) {
+  let text = String(raw || "").replace(/\r/g, "").replace(/ /g, " ");
+  text = text.replace(/\[\/?tab\]/gi, "").replace(/\[ch\]([^\[]*?)\[\/ch\]/gi, " $1 ");
+  const out = { title: "", artist: "", capo: 0, tempo: 0, sections: [], lyricLines: 0, chordCount: 0, tuningWarn: "", keyNote: "" };
+  const lines = text.split("\n");
+  /* metadata */
+  for (const l0 of lines.slice(0, 400)) {
+    const l = l0.trim(); if (!l) continue; let m;
+    if ((m = l.match(/^\{\s*(title|t)\s*:\s*(.+?)\s*\}$/i))) out.title ||= m[2];
+    else if ((m = l.match(/^\{\s*(artist|subtitle|st|a)\s*:\s*(.+?)\s*\}$/i))) out.artist ||= m[2];
+    else if ((m = l.match(/^(.{1,60}?)\s+(?:chords|akkorde|tab|tabs|ukulele chords|ukulele)\s+(?:by|von)\s+(.{1,60})$/i))) { out.title ||= m[1].trim(); out.artist ||= m[2].trim(); }
+    else if ((m = l.match(/^(?:titel|title|song)\s*:\s*(.{1,60})$/i))) out.title ||= m[1].trim();
+    else if ((m = l.match(/^(?:artist|interpret|künstler|band|von)\s*:\s*(.{1,60})$/i))) out.artist ||= m[1].trim();
+    if (!out.capo && (m = l.match(/\b(?:capo|kapo(?:daster)?)\b[^\d\n]{0,12}(\d{1,2})/i))) out.capo = Math.min(11, +m[1]);
+    if (/\b(?:no capo|kein(?:en)? kapo|capo\s*:\s*(?:no|none|kein))/i.test(l)) out.capo = 0;
+    if (!out.tempo && (m = l.match(/\b(?:bpm|tempo)\b\s*:?\s*(\d{2,3})/i))) out.tempo = +m[1];
+    if ((m = l.match(/^\s*(?:tuning|stimmung)\s*:\s*(.+)$/i)) && !/standard|e\s*a\s*d\s*g\s*b\s*e/i.test(m[1])) out.tuningWarn = m[1].trim().slice(0, 40);
+    if ((m = l.match(/^\s*(?:key|tonart)\s*:\s*([A-H][#b]?m?)\b/i))) out.keyNote = m[1];
+  }
+  /* body: chord lines, ChordPro inline chords, section headers */
+  let cur = null; const add = (label) => { cur = { label, chords: [] }; out.sections.push(cur); };
+  for (const l0 of lines) {
+    let l = l0.trim(); if (!l) continue;
+    if (/^[eBGDAEbgdae]\s*\|[-\d|hpbr\/\\~x.\s]{6,}/.test(l) || /^[-|]{8,}$/.test(l)) continue; /* tab lines */
+    if (/^\{(title|t|artist|subtitle|st|a|key|capo|tempo|comment|c)\s*:/i.test(l)) { const cm = l.match(/^\{\s*(?:comment|c)\s*:\s*(.+?)\s*\}$/i); if (cm && gwSecName(cm[1])) add(gwSecName(cm[1])); continue; }
+    if (/^\{\s*(start_of_chorus|soc)\s*\}/i.test(l)) { add("Refrain"); continue; }
+    if (/^\{\s*(start_of_verse|sov)\s*\}/i.test(l)) { add("Strophe"); continue; }
+    if (/^\{/.test(l)) continue;
+    /* section header: [Verse 1], Chorus:, (Refrain) ... possibly followed by chords on the same line */
+    let hdr = null, rest = "";
+    const bm = l.match(/^[\[(]\s*([^\])]{1,30})\s*[\])]\s*(.*)$/), cm2 = l.match(/^([^:\[\]]{2,24}):\s*(.*)$/);
+    if (bm && gwSecName(bm[1])) { hdr = gwSecName(bm[1]); rest = bm[2]; }
+    else if (cm2 && gwSecName(cm2[1])) { hdr = gwSecName(cm2[1]); rest = cm2[2]; }
+    else if (l.length < 26 && /^[A-Za-zÄÖÜäöü\- ]+\d?\s*(?:[x×]\s*\d)?$/.test(l) && gwSecName(l)) { hdr = gwSecName(l); }
+    if (hdr) { add(hdr); l = rest.trim(); if (!l) continue; }
+    if (/^(tuning|stimmung|key|tonart|capo|kapo|difficulty|author|bpm|tempo|rating|chords|strumming)\b/i.test(l)) continue;
+    /* ChordPro: [Am]words [G]more */
+    const inl = [...l.matchAll(/\[([^\]]{1,10})\]/g)].map(x => x[1].trim()).filter(gwIsChordTok);
+    if (inl.length && l.replace(/\[[^\]]*\]/g, "").trim().length > 0) { if (!cur) add(""); inl.forEach(t => { const c = gwParse(t.replace(/[()*]/g, ""), true); cur.chords.push({ root: c.root, q: c.q }); }); out.chordCount += inl.length; out.lyricLines++; continue; }
+    const toks = l.replace(/\[|\]/g, " ").split(/[\s|]+/).filter(t => t && !/^[-–—.:,/%]+$/.test(t));
+    if (!toks.length) continue;
+    let rep = 1; const last = toks[toks.length - 1].match(/^\(?[x×](\d)\)?$|^\(?(\d)[x×]\)?$/i); if (last) { rep = +(last[1] || last[2]); toks.pop(); }
+    const ch = toks.filter(gwIsChordTok);
+    if (ch.length && ch.length >= toks.length * .75 && !(toks.length >= 3 && toks.every(t => t.length === 1) && /\b(a|I)\b/.test(l) && ch.length < toks.length)) {
+      if (!cur) add(""); const cs = ch.map(t => { const c = gwParse(t.replace(/[()*]/g, ""), true); return { root: c.root, q: c.q }; });
+      for (let k = 0; k < rep; k++) cur.chords.push(...cs); out.chordCount += ch.length * rep;
+    } else out.lyricLines++;
+  }
+  if (!out.chordCount) { const p2 = gwParseSong(text); if (p2.seq.length) { out.sections = p2.sections.map(x => ({ label: x.label, chords: x.chords })); out.chordCount = p2.seq.length; } }
+  /* repeated section headers without chords (e.g. a second chorus): reuse the earlier chords */
+  out.sections.forEach((s, i) => { if (!s.chords.length && s.label) { const prev = out.sections.slice(0, i).find(p => p.label === s.label && p.chords.length); if (prev) s.chords = prev.chords.slice(); } });
+  out.sections = out.sections.filter(s => s.chords.length);
+  /* the sheet shows shapes relative to the capo; MAUS stores sounding chords and the capo */
+  if (out.capo) out.sections.forEach(s => s.chords = s.chords.map(c => ({ root: (c.root + out.capo) % 12, q: c.q })));
+  out.text = out.sections.map(s => (s.label ? s.label + ": " : "") + s.chords.map(gwStoreName).join(" ")).join("\n");
+  return out;
+}
+/* direct loading from a link: most chord sites do not allow it (CORS); we try and say so honestly */
+async function gwTryFetch(url) {
+  try {
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch(url, { signal: ctl.signal }); clearTimeout(tm); if (!r.ok) return null; const html = await r.text();
+    const dc = html.match(/data-content="([^"]+)"/); if (dc) { const ta = document.createElement("textarea"); ta.innerHTML = dc[1]; try { const j = JSON.parse(ta.value); const find = o => { if (!o || typeof o !== "object") return null; if (typeof o.content === "string" && /\[ch\]/.test(o.content)) return o; for (const k in o) { const f = find(o[k]); if (f) return f; } return null; }; const f = find(j); if (f) return (f.song_name ? `${f.song_name} Chords by ${f.artist_name || ""}\n` : "") + (f.capo ? `Capo: ${f.capo}\n` : "") + f.content; } catch {} }
+    const d = new DOMParser().parseFromString(html, "text/html"); return d.body ? d.body.innerText || d.body.textContent : null;
+  } catch { return null; }
+}
+function gwViewImport(v, inst) {
+  const g = gwP(), box = el("div", { class: "box", style: "display:grid;gap:12px" }); v.append(box);
+  box.append(el("div", { class: "row", style: "justify-content:space-between;align-items:center" }, el("h2", { style: "margin:0", text: "Akkorde importieren" }), el("button", { class: "btn small", type: "button", text: "← Alle Lieder", onclick: () => { gwUI.view = "lieder"; gwRender(); } })));
+  box.append(el("ol", { class: "note", style: "margin:0;padding-left:20px;display:grid;gap:4px;font-size:15px" },
+    el("li", { text: "Such das Lied auf einer Akkord-Webseite (z. B. Ultimate Guitar) und öffne das Akkordblatt." }),
+    el("li", { text: "Markier alles (Strg+A, am Handy „Alles auswählen“) und kopier es." }),
+    el("li", { text: "Drück hier auf „Einfügen“. MAUS findet Titel, Kapodaster, Strophe, Refrain und alle Akkorde. Der Liedtext wird nicht gespeichert." })));
+  const url = el("input", { type: "url", placeholder: "Link zum Akkordblatt (freiwillig)", style: "flex:1;min-width:0" });
+  const q = el("input", { type: "text", placeholder: "oder Suche, z. B. Berlin RY X", style: "flex:1;min-width:0" });
+  box.append(el("div", { class: "row" }, q, el("button", { class: "btn", type: "button", text: "Akkorde suchen", onclick: () => { const s = q.value.trim(); if (s) window.open("https://www.ultimate-guitar.com/search.php?search_type=title&value=" + encodeURIComponent(s), "_blank", "noopener"); } })));
+  box.append(el("div", { class: "row" }, url, el("button", { class: "btn", type: "button", text: "Direkt laden", onclick: async () => { const u = url.value.trim(); if (!/^https?:\/\//.test(u)) { setStatus("#gwIStatus", "Gib zuerst einen Link ein, der mit https:// anfängt.", "err"); return; } setStatus("#gwIStatus", "Ich versuche, die Seite zu laden …"); const t = await gwTryFetch(u); if (t && gwImportSheet(t).chordCount) { ta.value = t; upd(); setStatus("#gwIStatus", "Geladen!", "ok"); } else { setStatus("#gwIStatus", "Die Seite lässt das direkte Laden nicht zu (das blockieren fast alle Akkord-Webseiten). Ich öffne sie dir: Markier dort alles, kopier es und drück dann hier auf „Einfügen“.", "err"); window.open(u, "_blank", "noopener"); } } })));
+  const ta = el("textarea", { rows: "6", placeholder: "…oder das kopierte Akkordblatt hier einfügen (Strg+V)", style: "width:100%;font:500 14px var(--mono)" });
+  const paste = el("button", { class: "btn primary big", type: "button" }, el("span", { text: "📋 Einfügen" }));
+  paste.onclick = async () => { try { const t = await navigator.clipboard.readText(); if (t && t.trim()) { ta.value = t; upd(); return; } setStatus("#gwIStatus", "Die Zwischenablage ist leer. Kopier zuerst das Akkordblatt.", "err"); } catch { setStatus("#gwIStatus", "Der Browser erlaubt das automatische Einfügen hier nicht. Tipp ins Feld darunter und drück Strg+V (am Handy: lange drücken, „Einfügen“).", "err"); ta.focus(); } };
+  box.append(el("div", { class: "row" }, paste, el("span", { class: "note", text: "liest das Kopierte direkt ein" })), ta, el("div", { class: "status", id: "gwIStatus", hidden: "" }));
+  const pv = el("div", { style: "display:grid;gap:10px" }); box.append(pv);
+  let res = null;
+  const ti = el("input", { type: "text", maxlength: "60", placeholder: "Titel", style: "width:100%" }), ar = el("input", { type: "text", maxlength: "60", placeholder: "Von", style: "width:100%" });
+  const cp = el("select", {}); for (let k = 0; k <= 9; k++) cp.append(el("option", { value: k, text: k ? `Kapodaster ${k}. Bund` : "ohne Kapodaster" }));
+  const upd = () => {
+    pv.innerHTML = ""; if (!ta.value.trim()) return; res = gwImportSheet(ta.value);
+    if (!res.chordCount) { pv.append(el("div", { class: "status err", text: "Ich habe in dem Text keine Akkorde gefunden. Hast du das ganze Akkordblatt kopiert?" })); return; }
+    ti.value = res.title || ti.value; ar.value = res.artist || ar.value; cp.value = res.capo;
+    const seq = el("div", { style: "display:grid;gap:6px" }); res.sections.forEach(s => { const r = el("div", { class: "gwseq" }); if (s.label) r.append(el("span", { class: "lbl", text: s.label + ":" })); s.chords.forEach(c => r.append(el("span", { text: gwName(gwSongTransform({ capo: res.capo }, c, inst)) }))); seq.append(r); });
+    const uniq = gwParseSong(res.text, true).uniq;
+    pv.append(el("h3", { text: "Vorschau" }), el("label", { class: "note", style: "display:grid;gap:4px" }, document.createTextNode("Titel"), ti), el("label", { class: "note", style: "display:grid;gap:4px" }, document.createTextNode("Von"), ar), el("div", { class: "row" }, cp, el("span", { class: "note", text: res.capo ? "Die Griffe unten sind die Griffe mit Kapodaster, wie auf dem Blatt." : "" })), seq,
+      el("p", { class: "note", style: "margin:0", text: `${res.sections.length} Abschnitte, ${res.chordCount} Akkorde, ${uniq.length} verschiedene Griffe. ${res.lyricLines} Textzeilen habe ich übersprungen, sie werden nicht gespeichert.` + (res.tuningWarn ? ` Achtung: andere Stimmung (${res.tuningWarn}), die Griffe passen dann nur mit umgestimmter Gitarre.` : "") }));
+    pv.append(el("button", { class: "btn primary big", type: "button", text: "Lied speichern", onclick: () => {
+      const title = ti.value.trim() || "Neues Lied", capo = +cp.value, shift = capo - res.capo;
+      const text = shift ? gwParseSong(res.text, true).sections.map(s => (s.label ? s.label + ": " : "") + s.chords.map(c => gwStoreName({ root: (c.root + shift + 12) % 12, q: c.q })).join(" ")).join("\n") : res.text;
+      const s = { id: "s_" + uid(), title, artist: ar.value.trim(), tempo: res.tempo ? clamp(res.tempo, 40, 180) : 80, text, capo, simple: false, created: Date.now(), imported: true };
+      g.songs.push(s); gwSave(); logActivity("gwsong", null, title + " (Import)"); ta.value = ""; gwUI.songId = s.id; g.song = s.id; gwUI.view = "song"; gwRender(); celebrate(`„${title}“ importiert!`);
+    } }));
+  };
+  ta.addEventListener("input", upd); ta.addEventListener("paste", () => setTimeout(upd, 0));
+}
+
+/* practise one song with the listening coach: missing chords first, then the song in your own pace */
+function gwCoStartSong(s, inst) {
+  const need = gwLevel(inst).k >= 2 ? 2 : 3, st = gwSongStatus(s, inst), tasks = st.missing.map(c => ({ type: "griff", c, need }));
+  const seq = gwParseSong(s.text).seq.map(c => gwSongTransform(s, c, inst));
+  for (let i = 0; i < seq.length; i += 16) tasks.push({ type: "folge", t: `„${s.title}“ ${seq.length > 16 ? `Teil ${i / 16 + 1} von ${Math.ceil(seq.length / 16)}` : ""}`.trim(), seq: seq.slice(i, i + 16), final: i + 16 >= seq.length });
+  const g = gwP(); (g.placed ||= {})[inst] ||= Date.now(); gwSave();
+  Object.assign(gwCo, { inst, plan: { title: s.title, stage: -1, tasks }, idx: 0, streak: 0, fails: 0, pos: 0, marks: null, msg: null });
+  gwUI.view = "ueben"; gwRender();
 }
 
 init();

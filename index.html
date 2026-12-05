@@ -1143,14 +1143,18 @@ function audio() {
 let noiseBuf = null;
 function noise(c) { if (!noiseBuf || noiseBuf.sampleRate !== c.sampleRate) { noiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } return noiseBuf; }
 const ksCache = new Map();
-function ksBuffer(c, m, bright, len) {
-  const key = `${c.sampleRate}|${m}|${bright}`; if (ksCache.has(key)) return ksCache.get(key);
-  const sr = c.sampleRate, f = freq(m), N = Math.round(sr / f), L = Math.floor(sr * len);
+function ksBuffer(c, m, bright, len, vi = 0) {
+  /* plucked string (Karplus-Strong), tuned exactly via playbackRate, soft pluck with pick position, natural decay */
+  const key = `${c.sampleRate}|${m}|${bright}|${vi}`; if (ksCache.has(key)) return ksCache.get(key);
+  const sr = c.sampleRate, f = freq(m), P = sr / f, N = Math.max(2, Math.floor(P - .5)), L = Math.floor(sr * len);
   const buf = c.createBuffer(1, L, sr), y = buf.getChannelData(0);
-  for (let i = 0; i < N; i++) y[i] = (Math.random() * 2 - 1) * .8;
-  const damp = bright ? .996 : .994;
-  for (let i = N; i < L; i++) { const a = y[i - N], b2 = i - N - 1 >= 0 ? y[i - N - 1] : 0; y[i] = damp * (bright ? (.6 * a + .4 * b2) : .5 * (a + b2)); }
-  ksCache.set(key, buf); return buf;
+  const e = new Float32Array(N); let lp = 0; const a = bright ? .55 : .4; for (let i = 0; i < N; i++) { lp += a * ((Math.random() * 2 - 1) - lp); e[i] = lp; }
+  const d = Math.max(1, Math.round(N * (bright ? .22 : .17))); let mean = 0, pk = 0; const x = new Float32Array(N); for (let i = 0; i < N; i++) { x[i] = e[i] - e[(i - d + N) % N]; mean += x[i] / N; } for (let i = 0; i < N; i++) { x[i] -= mean; pk = Math.max(pk, Math.abs(x[i])); }
+  for (let i = 0; i < N; i++) y[i] = x[i] / (pk || 1) * .7;
+  const T60 = Math.max(1.1, Math.min(4.2, 4.2 - (m - 40) * .07)) * (bright ? .6 : 1), damp = Math.pow(.001, 1 / (f * T60));
+  for (let i = N; i < L; i++) { const a0 = y[i - N], b0 = i - N - 1 >= 0 ? y[i - N - 1] : 0; y[i] = damp * (bright ? (.62 * a0 + .38 * b0) : .5 * (a0 + b0)); }
+  const fade = Math.min(L, Math.floor(sr * .08)); for (let i = 0; i < fade; i++) y[L - 1 - i] *= i / fade;
+  buf.rate = f * (N + (bright ? .38 : .5)) / sr; ksCache.set(key, buf); return buf;
 }
 const INSTRUMENTS = { klavier: "Klavier", floete: "Flöte", gitarre: "Gitarre", ukulele: "Ukulele", marimba: "Marimba", synth: "Synthesizer", bass: "Bass", orgel: "Orgel" };
 function envGain(c, dest, t, a, peak, dec, sus, rel, end) {
@@ -1163,10 +1167,11 @@ function playNote(c, dest, inst, m, t, dur, vel = .8) {
   const f = freq(m), end = t + dur, stopAt = end + 1.5;
   const osc = (type, fr, g) => { const o = c.createOscillator(); o.type = type; o.frequency.value = fr; o.connect(g); o.start(t); o.stop(stopAt); return o; };
   if (inst === "gitarre" || inst === "ukulele") {
-    const s = c.createBufferSource(); s.buffer = ksBuffer(c, m, inst === "ukulele", inst === "ukulele" ? 1.4 : 2.4);
-    const g = c.createGain(); g.gain.setValueAtTime(vel * .9, t); g.gain.setTargetAtTime(0, end + .05, .12);
-    const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = inst === "ukulele" ? 5000 : 3500;
-    s.connect(lp); lp.connect(g); g.connect(dest); s.start(t); s.stop(stopAt); return;
+    const uke = inst === "ukulele", s = c.createBufferSource(); s.buffer = ksBuffer(c, m, uke, uke ? 1.6 : 3, Math.floor(Math.random() * 3)); s.playbackRate.value = s.buffer.rate || 1;
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .95, t + .002); g.gain.setTargetAtTime(0, end, .09);
+    const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = (uke ? 3200 : 2200) + vel * 2600; lp.Q.value = .5;
+    const body = c.createBiquadFilter(); body.type = "peaking"; body.frequency.value = uke ? 260 : 110; body.Q.value = 1.2; body.gain.value = 3;
+    s.connect(lp); lp.connect(body); body.connect(g); g.connect(dest); s.start(t); s.stop(end + .7); return { g, s };
   }
   if (inst === "klavier") {
     const g = envGain(c, dest, t, .005, vel * .5, .45, .25, .12, end);
@@ -2847,7 +2852,16 @@ STATION_INIT.onboard = () => { ob.res = {}; obGo(0); };
 /* --- Favourite music --- */
 const fav = { url: null, chords: [], a: null, b: null, seg: 2 };
 function fft(re, im) { const n = re.length; for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } } for (let len = 2; len <= n; len <<= 1) { const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang); for (let i = 0; i < n; i += len) { let cr = 1, ci = 0; for (let j = 0; j < len / 2; j++) { const ar = re[i + j], ai = im[i + j], br = re[i + j + len / 2] * cr - im[i + j + len / 2] * ci, bi = re[i + j + len / 2] * ci + im[i + j + len / 2] * cr; re[i + j] = ar + br; im[i + j] = ai + bi; re[i + j + len / 2] = ar - br; im[i + j + len / 2] = ai - bi; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } } } }
-function estimateTempo(x, sr) { const hop = 256, n = Math.floor(x.length / hop) - 1; const env = new Float32Array(n); let prev = 0; for (let i = 0; i < n; i++) { let e = 0; for (let j = 0; j < hop; j++) e += x[i * hop + j] ** 2; e = Math.sqrt(e / hop); env[i] = Math.max(0, e - prev); prev = e; } const fps = sr / hop; let best = 100, bs = -1; for (let bpm = 70; bpm <= 180; bpm++) { const lag = fps * 60 / bpm; let s = 0; for (let i = 0; i + lag * 2 < n; i += 1) s += env[i] * (env[Math.round(i + lag)] + .5 * env[Math.round(i + 2 * lag)]); s *= 1 + .2 * Math.exp(-(((bpm - 110) / 35) ** 2)); if (s > bs) { bs = s; best = bpm; } } return best; }
+function estimateTempo(x, sr) {
+  /* onset strength = rise of log energy (robust to loud/quiet parts), then autocorrelation with interpolated lags */
+  const hop = 256, n = Math.floor(x.length / hop) - 1; if (n < 8) return 100; const env = new Float32Array(n); let prev = 0;
+  for (let i = 0; i < n; i++) { let e = 0; for (let j = 0; j < hop; j++) e += x[i * hop + j] ** 2; e = Math.log(1 + 1000 * Math.sqrt(e / hop)); env[i] = Math.max(0, e - prev); prev = e; }
+  let mu = 0; for (let i = 0; i < n; i++) mu += env[i] / n; for (let i = 0; i < n; i++) env[i] = Math.max(0, env[i] - mu);
+  const at = p => { const i0 = Math.floor(p), fr = p - i0; return i0 + 1 < n ? env[i0] * (1 - fr) + env[i0 + 1] * fr : 0; };
+  const fps = sr / hop; let best = 100, bs = -1;
+  for (let bpm = 70; bpm <= 180; bpm += .5) { const lag = fps * 60 / bpm; let s = 0; for (let i = 0; i + lag * 4 < n; i++) s += env[i] * (at(i + lag) + .5 * at(i + 2 * lag) + .25 * at(i + 4 * lag)); s *= 1 + .2 * Math.exp(-(((bpm - 110) / 35) ** 2)); if (s > bs) { bs = s; best = bpm; } }
+  return Math.round(best);
+}
 function chromaSegments(x, sr, segSec) { const N = 4096, hop = 2048, win = new Float32Array(N).map((_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / N)); const frames = Math.floor((x.length - N) / hop); const binPc = new Int8Array(N / 2).fill(-1); for (let k = 1; k < N / 2; k++) { const f = k * sr / N; if (f < 60 || f > 2000) continue; binPc[k] = ((Math.round(12 * Math.log2(f / 440)) + 69) % 12 + 12) % 12; } const segs = []; const perSeg = Math.max(1, Math.round(segSec * sr / hop)); const re = new Float64Array(N), im = new Float64Array(N); let acc = new Float64Array(12), cnt = 0, total = new Float64Array(12);
   for (let f = 0; f < frames; f++) { for (let i = 0; i < N; i++) { re[i] = x[f * hop + i] * win[i]; im[i] = 0; } fft(re, im); for (let k = 1; k < N / 2; k++) { const pc = binPc[k]; if (pc >= 0) { const m = Math.sqrt(re[k] * re[k] + im[k] * im[k]); acc[pc] += m; total[pc] += m; } } if (++cnt === perSeg) { segs.push(acc); acc = new Float64Array(12); cnt = 0; } } return { segs, total }; }
 function matchChord(ch, key) { const sum = ch.reduce((a, b) => a + b, 0); if (sum < 1e-6) return null; const n = ch.map(v => v / sum); let best = null, bs = -1; const dia = key ? diatonicChords(key) : []; for (let r = 0; r < 12; r++) for (const q of ["", "m"]) { const pcs = chordPcs({ root: r, q }); let s = pcs.reduce((a, pc) => a + n[pc], 0) - .25 * n.reduce((a, v, i) => a + (pcs.includes(i) ? 0 : v), 0); if (dia.some(c => c.root === r && c.q === q)) s += .06; if (s > bs) { bs = s; best = { root: r, q, s }; } } return best; }
@@ -3276,9 +3290,12 @@ function gwDiagram(inst, v, o = {}) {
 function gwStrum(inst, v, t, dir = 1, vel = .75, dest = null, cx = null) {
   const a = cx || audio(); dest = dest || master; const I = GW_INST[inst], at = t ?? a.currentTime + .01;
   if (I.bass) { playNote(a, dest, "bass", v.midis[0], at, 1.1, vel); return; }
-  const ms = v.f.map((x, i) => x < 0 ? null : I.open[i] + x).filter(m => m !== null);
-  (dir > 0 ? ms : [...ms].reverse()).forEach((m, k) => playNote(a, dest, I.sound, m, at + k * .022, 1.6, vel));
+  /* one voice per string: a new stroke stops the old one on the same string (like a real guitar), so nothing piles up */
+  const ch = gwChoke.get(a) || []; gwChoke.set(a, ch);
+  const ss = v.f.map((x, i) => x < 0 ? null : { i, m: I.open[i] + x }).filter(Boolean), n = ss.length, gap = Math.min(.022, .1 / Math.max(1, n));
+  (dir > 0 ? ss : [...ss].reverse()).forEach(({ i, m }, k) => { const tt = at + k * gap, old = ch[i]; if (old) { try { old.g.gain.cancelScheduledValues(tt); old.g.gain.setTargetAtTime(0, tt, .01); old.s.stop(tt + .08); } catch {} } const vv = vel * (k === 0 && dir > 0 ? 1 : .88) * Math.min(1, 4.5 / n); ch[i] = playNote(a, dest, I.sound, m, tt, 1.8, vv) || null; });
 }
+const gwChoke = new WeakMap();
 
 /* ---------- songs ---------- */
 function gwSongTransform(s, c, inst) { let q = c.q; if (s.simple && GW_SIMPLE[q] !== undefined) q = GW_SIMPLE[q]; const capo = inst && GW_INST[inst]?.bass ? 0 : (s.capo || 0); return { root: ((c.root - capo) % 12 + 12) % 12, q }; }

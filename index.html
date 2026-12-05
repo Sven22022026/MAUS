@@ -309,6 +309,20 @@ nav.tabs .grp.us{color:var(--accent)}
 .gwbigstatus{font-size:18px;font-weight:600}
 .gwseq span.done{border-color:var(--ok);color:var(--ok)}
 #p-werkstatt input[type=url]{font:500 15px var(--body);background:var(--surface-2);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:8px 10px;min-height:42px}
+.gwtab{display:grid;gap:2px 4px;font:600 15px var(--mono);align-items:center;justify-items:center;max-width:420px}
+.gwtab span{min-width:22px;text-align:center;color:var(--muted);padding:2px 0;border-radius:6px}
+.gwtab span.on{color:var(--fg);background:var(--soft);font-weight:800}
+.gwtab span.now{outline:2px solid var(--c)}
+.gwtab .gwtabn{font-size:12px;color:var(--muted);justify-self:end;padding-right:4px}
+.gwtab .gwtabc{font-size:11px}
+
+.gwlyr{max-height:340px;overflow:auto;font:500 16px/1.35 var(--mono,monospace);white-space:pre;padding:4px 0}
+.gwlyrline{padding:4px 8px;border-radius:8px;transition:background .2s}
+.gwlyrline.now{background:var(--soft,#fff3c4)}
+.gwlyrc{color:var(--c,#c2410c);font-weight:800}
+.gwlyrlbl{font-weight:800;color:var(--muted,#666);margin:10px 8px 2px;font-family:inherit}
+.gwnow{display:flex;gap:14px;align-items:center;min-height:40px}
+@media (max-width:520px){.gwlyr{font-size:13px}}
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -2902,6 +2916,16 @@ async function runSelfTests() {
       const ok = x.title === "Testlied" && x.artist === "Beispielband" && x.capo === 3 && x.sections.map(q => q.label).join(",") === "Intro,Strophe 1,Refrain,Strophe 2,Refrain" && shapes === "Am F C G" && !/Satz|Refrain$/.test(x.text.replace(/^Refrain:/gm, "")) && tags.text === "Dm Bb" && cp.title === "Pro Lied" && cp.text === "Refrain: A E";
       return { ok, detail: `„${x.title}“ von ${x.artist}, Kapo ${x.capo}, Griffe ${shapes}, ${x.lyricLines} Textzeilen verworfen; [ch]-Tags: ${tags.text}; ChordPro: ${cp.text}` };
     });
+    await ft("Liedtext: bleibt nur auf diesem Gerät, Zeilen laufen mit den Akkorden mit", () => {
+      const sheet = "Zeilenlied Chords by Testband\nCapo: 2\n\n[Verse 1]\nAm        F\nerste ausgedachte Zeile\nC         G\nzweite ausgedachte Zeile\n\n[Chorus]\nF    G    Am\nein erfundener Refrain";
+      const x = gwImportSheet(sheet), w0 = who; setWho("kristina"); const g = gwP(); const id = "s_lyrtest"; g.songs = (g.songs || []).filter(q => q.id !== id).concat({ id, title: x.title, text: x.text, capo: x.capo, simple: false, tempo: 80 }); gwSave(); gwLyrSave(id, x.lyrLines);
+      const back = gwLyrLoad(id), ln = back.filter(q => q.text !== undefined), ks = ln.map(q => q.k).join(","), inProfile = /ausgedachte/.test(store.get("maus.profiles") || ""), chordOk = gwName(ln[0].chords[0].c) === "Hm";
+      const host = el("div"); document.body.append(host); gwUI.songId = id; const box = gwLyrView(g.songs.find(q => q.id === id), "gitarre"); host.append(box); gwLyrFollow(5); const nowTxt = box.querySelector(".gwlyrline.now .gwlyrt")?.textContent || ""; const shape = box.querySelector(".gwlyrc")?.textContent.trim().split(/\s+/).join(" ");
+      gwLyrDrop(id); const gone = gwLyrLoad(id) === null; host.remove(); g.songs = g.songs.filter(q => q.id !== id); gwSave(); setWho(w0);
+      return { ok: x.hasText && ks === "0,2,4" && chordOk && shape === "Am F" && /Refrain/.test(nowTxt) && !inProfile && gone && !/ausgedachte/.test(x.text), detail: `Zeilen bei Akkord ${ks}, klingend ${gwName(ln[0].chords[0].c)}, Griffform ${shape}, bei Akkord 6 markiert: „${nowTxt}“, im Profil gespeichert: ${inProfile ? "ja" : "nein"}` };
+    });
+    await ft("Lied anhören: Akkorde aus einer Aufnahme schätzen (synthetische Gitarre mit Bass, 100 Schläge pro Minute)", async () => { const sr = 22050, bpm = 100, bar = 240 / bpm, prog = ["C", "G", "Am", "F", "C", "G", "F", "C"]; const oc = new OfflineAudioContext(1, Math.ceil(sr * (bar * prog.length + 1)), sr); prog.forEach((n, k) => { const c = gwParse(n, true), v = gwMain("gitarre", c, false); for (let b = 0; b < 4; b++) gwStrum("gitarre", v, .2 + k * bar + b * bar / 4, b % 2 ? -1 : 1, b % 2 ? .45 : .7, oc.destination, oc); playNote(oc, oc.destination, "bass", 36 + c.root, .2 + k * bar, bar * .9, .6); }); const x = (await oc.startRendering()).getChannelData(0); const r = gwChordsFromSignal(x, sr); const got = r.sections.flatMap(s => s.chords).map(gwName); let hit = 0; prog.forEach((n, k) => { if (got[k] === gwName(gwParse(n, true))) hit++; }); return { ok: hit >= 6 && Math.abs(r.tempo - bpm) <= 8, detail: `${hit} von ${prog.length} Takten richtig (${got.slice(0, 8).join(" ")}), Tempo ${r.tempo}` }; });
+    await ft("Zupfen: Muster, Tab und Ton-für-Ton-Zuhören (simulierte Töne)", () => { const v = gwMain("gitarre", gwParse("C", true), false), sl = gwPickSlots("gitarre", v, "arpeggio"), notes = gwPickNotes("gitarre", v, "arpeggio"); const heard = []; gwEar.pick = { lvl: 0, onNote: m => heard.push(m) }; let t = 0; const feed = (m, rms) => { gwPickFrame({ m, rms, gated: false }, t); t += .02; }; notes.forEach(n => { for (let k = 0; k < 6; k++) feed(null, .002); for (let k = 0; k < 8; k++) feed(n.m + (k % 2 ? .1 : -.1), .08); }); gwEar.pick = null; const ok = sl.length === 8 && sl[0][0] === 1 && notes.length === 8 && heard.length === 8 && heard.every((m, k) => m === notes[k].m) && gwPickTab("gitarre", v, "arpeggio").children.length === 6 * 9 + 9; return { ok, detail: `Arpeggio für C: ${notes.map(n => gwNote(n.m)).join(" ")}; gehört ${heard.length} von 8 Tönen` }; });
     await ft("Ablauf: erster Gitarrenakkord klingt, auch wenn noch nie Ton lief", () => { const keep = { c: ctx, m: master }; ctx = null; master = null; try { strum({ root: 0, q: "" }); return { ok: !!ctx && !!master, detail: "Audio wurde beim ersten Anschlag gestartet" }; } finally { if (ctx && ctx !== keep.c) ctx.close(); ctx = keep.c; master = keep.m; } });
     await ft("Ablauf: Mikrofon ignoriert die eigenen Vorspieltöne", () => { const had = live.stream; live.stream = live.stream || {}; live.muteUntil = 0; const c = audio(); playNote(c, master, "floete", 69, c.currentTime + .05, .5, 0.0001); const gated = live.muteUntil > c.currentTime + .5; if (!had) live.stream = null; live.muteUntil = 0; return { ok: gated, detail: gated ? "Pause bis kurz nach dem Vorspielton" : "keine Pause" }; });
     await ft("Ablauf: Klavier-Lied verlangt die richtige Oktave", () => { const k0 = noteHandler; pn.song = [60, 62, 64]; pn.durs = [1, 1, 2]; pn.idx = 0; pn.errors = 0; pn.times = []; pianoPress(72, "midi"); const afterWrong = pn.idx; pianoPress(60, "midi"); const afterRight = pn.idx; pn.song = null; noteHandler = k0; return { ok: afterWrong === 0 && afterRight === 1, detail: "C5 statt C4 wird nicht gezählt" }; });
@@ -3426,10 +3450,13 @@ function gwViewSong(v, inst) {
   const row = el("div", { class: "row" });
   row.append(el("button", { class: "btn primary big", type: "button", onclick: () => gwPlayerOpen(seqBox, seq, inst, s.title, s.tempo) }, icon("play"), document.createTextNode("Mitspielen")));
   row.append(el("button", { class: "btn rec", type: "button", onclick: () => gwCoStartSong(s, inst) }, icon("mic"), document.createTextNode("Mit MAUS üben (hört zu)")));
+  if (!I.bass) row.append(el("button", { class: "btn", type: "button", onclick: () => gwCoStartPick(s, inst, gwP().pick && gwP().pick !== "strum" ? gwP().pick : "arpeggio") }, icon("mic"), document.createTextNode("Zupfen üben")));
   if (hardest) row.append(el("button", { class: "btn", type: "button", text: `Schwierigsten Wechsel üben: ${gwName(hardest.a)} ↔ ${gwName(hardest.b)}`, onclick: () => { gwUI.chg = [hardest.a, hardest.b]; gwUI.view = "wechsel"; gwRender(); } }));
   seqBox.append(row, el("div", { class: "gwplayerhost" }));
+  const lyrBox = gwLyrView(s, inst); if (lyrBox) v.append(lyrBox);
+  v.append(gwOrigView(s, inst, seq));
   const del = el("div", { class: "row", style: "margin-top:16px" }); const db = el("button", { class: "btn small", type: "button", text: "Lied löschen" });
-  db.onclick = () => { del.innerHTML = ""; del.append(el("span", { class: "note", text: `„${s.title}“ wirklich löschen?` }), el("button", { class: "btn small", type: "button", text: "Ja, löschen", onclick: () => { g.songs = g.songs.filter(x => x.id !== s.id); gwSave(); gwUI.view = "lieder"; gwRender(); } }), el("button", { class: "btn small", type: "button", text: "Nein", onclick: () => gwRender() })); };
+  db.onclick = () => { del.innerHTML = ""; del.append(el("span", { class: "note", text: `„${s.title}“ wirklich löschen?` }), el("button", { class: "btn small", type: "button", text: "Ja, löschen", onclick: () => { g.songs = g.songs.filter(x => x.id !== s.id); gwLyrDrop(s.id); gwSave(); gwUI.view = "lieder"; gwRender(); } }), el("button", { class: "btn small", type: "button", text: "Nein", onclick: () => gwRender() })); };
   del.append(db); v.append(del);
 }
 
@@ -3442,18 +3469,20 @@ function gwPlayerOpen(card, seq, inst, title, tempo) {
   tsl.oninput = () => tv.textContent = tsl.value;
   const beats = el("select", {}, el("option", { value: "8", text: "8 Schläge pro Griff (Anfang)" }), el("option", { value: "4", text: "4 Schläge pro Griff" }), el("option", { value: "2", text: "2 Schläge pro Griff" })); beats.value = "4";
   const along = el("label", { class: "note" }, el("input", { type: "checkbox", checked: "" }), document.createTextNode(" MAUS spielt mit"));
+  const style = el("select", {}, el("option", { value: "strum", text: "Schlagen" }), ...(GW_INST[inst].bass ? [] : Object.entries(GW_PICK).map(([k, p]) => el("option", { value: k, text: p.t })))); style.value = gwP().pick || "strum";
+  const tabHost = el("div", {}); style.onchange = () => { gwP().pick = style.value; gwSave(); now.dataset.k = ""; show(+now.dataset.kk || 0, -1, +beats.value); };
   const go = el("button", { class: "btn primary big", type: "button" }, icon("play"), el("span", { text: "Start" }));
   const now = el("div", { class: "gwnow" }), nx = el("div", { class: "note" }), bdots = el("div", { class: "dots" }), chips = el("div", { class: "gwseq" });
   seq.forEach(c => chips.append(el("span", { text: gwName(c) })));
-  box.append(el("div", { class: "row", style: "align-items:center" }, el("label", { class: "note" }, document.createTextNode("Tempo "), tsl, tv), beats, along, go), el("div", { class: "row", style: "align-items:center;gap:22px" }, now, el("div", { style: "display:grid;gap:6px" }, bdots, nx)), chips);
+  box.append(el("div", { class: "row", style: "align-items:center" }, el("label", { class: "note" }, document.createTextNode("Tempo "), tsl, tv), beats, style, along, go), el("div", { class: "row", style: "align-items:center;gap:22px" }, now, el("div", { style: "display:grid;gap:6px" }, bdots, nx, tabHost)), chips);
   host.append(box);
-  const show = (k, beat, nb) => { const c = seq[k], n = seq[(k + 1) % seq.length], vv = gwMain(inst, c); if (now.dataset.k !== String(k)) { now.dataset.k = k; now.innerHTML = ""; now.append(el("div", { class: "cn big", text: gwName(c) }), vv ? gwDiagram(inst, vv, { big: true, name: gwName(c) }) : ""); nx.textContent = "Gleich: " + gwName(n); [...chips.children].forEach((x, i) => x.classList.toggle("now", i === k)); } if (bdots.dataset.nb !== String(nb)) { bdots.dataset.nb = nb; bdots.innerHTML = ""; for (let i = 0; i < nb; i++) bdots.append(el("i")); } [...bdots.children].forEach((d, i) => d.classList.toggle("on", i <= beat)); };
+  const show = (k, beat, nb) => { const c = seq[k], n = seq[(k + 1) % seq.length], vv = gwMain(inst, c); if (now.dataset.k !== String(k)) { now.dataset.k = k; now.dataset.kk = k; now.innerHTML = ""; tabHost.innerHTML = ""; if (style.value !== "strum" && vv) tabHost.append(el("span", { class: "note", text: GW_PICK[style.value].s }), gwPickTab(inst, vv, style.value)); now.append(el("div", { class: "cn big", text: gwName(c) }), vv ? gwDiagram(inst, vv, { big: true, name: gwName(c) }) : ""); nx.textContent = "Gleich: " + gwName(n); [...chips.children].forEach((x, i) => x.classList.toggle("now", i === k)); gwLyrFollow(k); } if (bdots.dataset.nb !== String(nb)) { bdots.dataset.nb = nb; bdots.innerHTML = ""; for (let i = 0; i < nb; i++) bdots.append(el("i")); } [...bdots.children].forEach((d, i) => d.classList.toggle("on", i <= beat)); };
   show(0, -1, +beats.value);
   go.onclick = () => {
     if (jam.on) { jamStop(); return; }
-    const nb = +beats.value, per = nb * 4, bpm = +tsl.value, vs = seq.map(c => gwMain(inst, c)), withM = along.querySelector("input").checked;
+    const nb = +beats.value, per = nb * 4, bpm = +tsl.value, vs = seq.map(c => gwMain(inst, c)), withM = along.querySelector("input").checked, pk = style.value;
     const old = state.tempo; state.tempo = bpm; go.lastChild.textContent = "Stopp";
-    jamStart(per * seq.length, (c, bus, t0, s16) => { seq.forEach((ch, k) => { const tb = t0 + k * per * s16; for (let b = 0; b < nb; b++) { playDrum(c, bus, b % 4 === 0 ? "clickhi" : "click", tb + b * 4 * s16, .5); if (withM && vs[k]) gwStrum(inst, vs[k], tb + b * 4 * s16, b % 2 ? -1 : 1, b % 2 ? .3 : .5, bus); } }); },
+    jamStart(per * seq.length, (c, bus, t0, s16) => { seq.forEach((ch, k) => { const tb = t0 + k * per * s16; for (let b = 0; b < nb; b++) { playDrum(c, bus, b % 4 === 0 ? "clickhi" : "click", tb + b * 4 * s16, .5); if (withM && vs[k]) { if (pk === "strum") gwStrum(inst, vs[k], tb + b * 4 * s16, b % 2 ? -1 : 1, b % 2 ? .3 : .5, bus); else if (b % 4 === 0) gwPickPlay(inst, vs[k], pk, tb + b * 4 * s16, 2 * s16, bus, .5); } } }); },
       step => { if (step < 0) return; const k = Math.floor(step / per), beat = Math.floor((step % per) / 4); show(k, beat, nb); },
       () => { go.lastChild.textContent = "Start"; logActivity("gwplay", null, title || ""); });
     state.tempo = old;
@@ -3658,10 +3687,11 @@ async function gwEarStart(cb, onState) {
   const c = audio(); gwEar.an = c.createAnalyser(); gwEar.an.fftSize = GW_FFT; gwEar.an.smoothingTimeConstant = 0; c.createMediaStreamSource(live.stream).connect(gwEar.an); gwEar.fb = new Float32Array(gwEar.an.frequencyBinCount);
   Object.assign(gwEar, { on: true, st: "wait", lvl: 0 }); gwEar.onState("wait"); return true;
 }
-function gwEarStop() { const was = gwEar.on; gwEar.on = false; gwEar.cb = null; gwEar.sbs = null; try { gwEar.an?.disconnect(); } catch {} if (was) liveStop(); }
+function gwEarStop() { const was = gwEar.on; gwEar.on = false; gwEar.cb = null; gwEar.sbs = null; gwEar.pick = null; try { gwEar.an?.disconnect(); } catch {} if (was) liveStop(); }
 function gwEarFrame(r) {
   if (!gwEar.on) return; const now = ctx.currentTime, rms = r.gated ? 0 : r.rms;
   if (gwEar.sbs) { gwSbsFrame(r, now); return; }
+  if (gwEar.pick) { gwPickFrame(r, now); return; }
   if (gwEar.st === "wait") {
     if (!r.gated && rms > Math.max(.012, gwEar.lvl * 2.2)) { Object.assign(gwEar, { st: "listen", t0: now, S: gwSpecNew(audio().sampleRate), pitches: [] }); gwEar.onState("listen"); }
     gwEar.lvl = gwEar.lvl * .85 + rms * .15; return;
@@ -3769,7 +3799,7 @@ function gwCoPlan(inst) {
   return { title: `${si + 1}. ${s.t}`, stage: si, tasks };
 }
 function gwCoTask() { return gwCo.plan?.tasks[gwCo.idx]; }
-function gwCoChord() { const t = gwCoTask(); return t ? (t.type === "griff" ? t.c : t.seq[gwCo.pos]) : null; }
+function gwCoChord() { const t = gwCoTask(); return t ? (t.type === "folge" ? t.seq[gwCo.pos] : t.c) : null; }
 function gwCoShape(inst, c) { return gwMain(inst, c); }
 function gwViewCoach(v, inst) {
   const g = gwP(), L = gwLevel(inst);
@@ -3788,13 +3818,14 @@ function gwCoRender(inst) {
   const P = gwCo.plan, t = gwCoTask(), c = gwCoChord(); if (!t || !c) return;
   const v = gwCoShape(inst, c);
   box.append(el("div", { class: "row", style: "justify-content:space-between;align-items:baseline" }, el("h2", { text: P.title }), el("span", { class: "badge2", text: `Aufgabe ${gwCo.idx + 1} von ${P.tasks.length}` + (gwCo.okToday ? ` · heute ${gwCo.okToday}× sauber` : "") })));
-  box.append(el("div", { class: "gwbar" }, el("span", { style: `width:${Math.round((gwCo.idx + (t.type === "folge" ? gwCo.pos / t.seq.length : gwCo.streak / t.need)) / P.tasks.length * 100)}%` })));
-  const what = t.type === "griff" ? (gwKnows(inst, c) ? `Spiel ${gwName(c)} noch ${t.need - gwCo.streak}× sauber.` : `Neuer Griff: ${gwName(c)}. Greif ihn wie im Bild und schlag ihn an.`) : t.t;
+  box.append(el("div", { class: "gwbar" }, el("span", { style: `width:${Math.round((gwCo.idx + (t.type === "folge" ? gwCo.pos / t.seq.length : t.type === "zupf" ? gwCo.pos / 8 : gwCo.streak / t.need)) / P.tasks.length * 100)}%` })));
+  const what = t.type === "zupf" ? `Greif ${gwName(c)} und zupf Ton für Ton nach dem Muster unten. MAUS hört jeden Ton.` : t.type === "griff" ? (gwKnows(inst, c) ? `Spiel ${gwName(c)} noch ${t.need - gwCo.streak}× sauber.` : `Neuer Griff: ${gwName(c)}. Greif ihn wie im Bild und schlag ihn an.`) : t.t;
   const main = el("div", { class: "gwcoachmain" });
   const left = el("div", { class: "gwbigdiag", id: "gwCoDiag" }, v ? gwDiagram(inst, v, { big: true, marks: gwCo.marks, name: gwName(c) }) : el("p", { class: "note", text: "kein Griff" }));
   const right = el("div", { style: "display:grid;gap:10px;align-content:start" });
   right.append(el("div", { class: "row", style: "align-items:baseline;gap:12px" }, el("span", { class: "cn big", text: gwName(c) }), t.type === "folge" && t.seq[gwCo.pos + 1] ? el("span", { class: "note", text: "danach " + gwName(t.seq[gwCo.pos + 1]) }) : ""), el("p", { style: "margin:0;font-size:17px", text: what }));
-  if (t.type === "griff") { const d = el("span", { class: "mdots" }); for (let k = 0; k < t.need; k++) d.append(el("i", { class: k < gwCo.streak ? "on" : "", style: "width:16px;height:16px" })); right.append(el("div", { class: "row", style: "gap:8px;align-items:center" }, el("span", { class: "note", text: "Saubere Anschläge:" }), d)); }
+  if (t.type === "zupf") { const nts = v ? gwPickNotes(inst, v, t.pat) : []; right.append(v ? gwPickTab(inst, v, t.pat, nts[gwCo.pos]?.k ?? -1) : "", el("button", { class: "btn small", type: "button", text: "▶ Muster anhören", onclick: () => { const a = audio(); gwPickPlay(inst, v, t.pat, a.currentTime + .05, .32); } })); }
+  else if (t.type === "griff") { const d = el("span", { class: "mdots" }); for (let k = 0; k < t.need; k++) d.append(el("i", { class: k < gwCo.streak ? "on" : "", style: "width:16px;height:16px" })); right.append(el("div", { class: "row", style: "gap:8px;align-items:center" }, el("span", { class: "note", text: "Saubere Anschläge:" }), d)); }
   else { const sq = el("div", { class: "gwseq" }); t.seq.forEach((x, k) => sq.append(el("span", { class: k === gwCo.pos ? "now" : k < gwCo.pos ? "done" : "", text: gwName(x) }))); right.append(sq); }
   main.append(left, right); box.append(main);
   const listening = gwEar.on && !!live.stream && !gwEar.sbs;
@@ -3807,12 +3838,12 @@ function gwCoRender(inst) {
   row.append(el("button", { class: "btn", type: "button", text: "✓ Klang sauber", title: "Ohne Mikrofon selbst bestätigen", onclick: () => gwCoOutcome(inst, { ok: true, self: true, problems: [], marks: null }) }));
   if (!GW_INST[inst].bass) row.append(el("button", { class: "btn", type: "button", text: "Saite für Saite prüfen", onclick: () => gwCoSbs(inst) }));
   row.append(el("button", { class: "btn small", type: "button", text: "Überspringen", onclick: () => gwCoNext(inst, true) }));
-  box.append(row);
+  box.append(row); if (listening) gwCoPickArm(inst);
   if (gwCo.fails >= 3 && t.type === "griff") { const easier = gwVoicings(inst, c).find(x => x.lvl < (v?.lvl || 9)); box.append(el("div", { class: "status", text: "Kleiner Tipp: Prüf die Saiten einzeln mit „Saite für Saite“. " + (easier ? "Oder nimm erst die leichtere Variante unter „Alle Griffe“." : "Lass dir Zeit, die Finger lernen das über Nacht.") })); }
 }
 async function gwCoListen(inst) {
   return gwEarStart(res => {
-    if (gwCo.lock || currentTab !== "werkstatt") return; const c = gwCoChord(); if (!c) return;
+    if (gwCo.lock || currentTab !== "werkstatt") return; const c = gwCoChord(); if (!c || gwCoTask()?.type === "zupf") return;
     const r = gwHearResult(inst, c, gwCoShape(inst, c), res); gwCoOutcome(inst, r);
   }, st => { const s = $("#gwCoStatus"); if (!s || gwCo.lock) return; if (st === "listen") { s.className = "status gwbigstatus"; s.textContent = "Ich höre …"; } else if (st === "wait" && !gwCo.msg) { s.className = "status gwbigstatus"; s.textContent = "● MAUS hört zu. Schlag den Griff an."; } });
 }
@@ -3904,9 +3935,11 @@ function gwImportSheet(raw) {
     if ((m = l.match(/^\s*(?:key|tonart)\s*:\s*([A-H][#b]?m?)\b/i))) out.keyNote = m[1];
   }
   /* body: chord lines, ChordPro inline chords, section headers */
-  let cur = null; const add = (label) => { cur = { label, chords: [] }; out.sections.push(cur); };
-  for (const l0 of lines) {
-    let l = l0.trim(); if (!l) continue;
+  let cur = null; const add = (label) => { cur = { label, chords: [] }; out.sections.push(cur); lyr.push({ hdr: true, sec: cur }); };
+  /* lyric view (kept only on this device if wanted): chord rows with columns + the text line below */
+  const lyr = []; out.lyr = lyr; let lastChordLine = null;
+  for (const l0r of lines) {
+    const l0 = l0r.replace(/\t/g, "    ").replace(/\s+$/, ""); let l = l0.trim(); if (!l) { lastChordLine = null; continue; }
     if (/^[eBGDAEbgdae]\s*\|[-\d|hpbr\/\\~x.\s]{6,}/.test(l) || /^[-|]{8,}$/.test(l)) continue; /* tab lines */
     if (/^\{(title|t|artist|subtitle|st|a|key|capo|tempo|comment|c)\s*:/i.test(l)) { const cm = l.match(/^\{\s*(?:comment|c)\s*:\s*(.+?)\s*\}$/i); if (cm && gwSecName(cm[1])) add(gwSecName(cm[1])); continue; }
     if (/^\{\s*(start_of_chorus|soc)\s*\}/i.test(l)) { add("Refrain"); continue; }
@@ -3922,15 +3955,17 @@ function gwImportSheet(raw) {
     if (/^(tuning|stimmung|key|tonart|capo|kapo|difficulty|author|bpm|tempo|rating|chords|strumming)\b/i.test(l)) continue;
     /* ChordPro: [Am]words [G]more */
     const inl = [...l.matchAll(/\[([^\]]{1,10})\]/g)].map(x => x[1].trim()).filter(gwIsChordTok);
-    if (inl.length && l.replace(/\[[^\]]*\]/g, "").trim().length > 0) { if (!cur) add(""); inl.forEach(t => { const c = gwParse(t.replace(/[()*]/g, ""), true); cur.chords.push({ root: c.root, q: c.q }); }); out.chordCount += inl.length; out.lyricLines++; continue; }
+    if (inl.length && l.replace(/\[[^\]]*\]/g, "").trim().length > 0) { if (!cur) add(""); { let txt = "", cs = []; l.split(/(\[[^\]]{1,10}\])/).forEach(part => { const mm = part.match(/^\[([^\]]+)\]$/); if (mm && gwIsChordTok(mm[1].trim())) { const c = gwParse(mm[1].trim().replace(/[()*]/g, ""), true); cs.push({ col: txt.length, c: { root: c.root, q: c.q } }); } else txt += part; }); lyr.push({ sec: cur, off: cur.chords.length, chords: cs, text: txt, rep: 1 }); lastChordLine = null; } inl.forEach(t => { const c = gwParse(t.replace(/[()*]/g, ""), true); cur.chords.push({ root: c.root, q: c.q }); }); out.chordCount += inl.length; out.lyricLines++; continue; }
     const toks = l.replace(/\[|\]/g, " ").split(/[\s|]+/).filter(t => t && !/^[-–—.:,/%]+$/.test(t));
     if (!toks.length) continue;
     let rep = 1; const last = toks[toks.length - 1].match(/^\(?[x×](\d)\)?$|^\(?(\d)[x×]\)?$/i); if (last) { rep = +(last[1] || last[2]); toks.pop(); }
     const ch = toks.filter(gwIsChordTok);
     if (ch.length && ch.length >= toks.length * .75 && !(toks.length >= 3 && toks.every(t => t.length === 1) && /\b(a|I)\b/.test(l) && ch.length < toks.length)) {
       if (!cur) add(""); const cs = ch.map(t => { const c = gwParse(t.replace(/[()*]/g, ""), true); return { root: c.root, q: c.q }; });
+      { const cols = []; const re = /\S+/g; let mt; const lineForCols = l0.replace(/\[|\]/g, " "); while ((mt = re.exec(lineForCols))) if (gwIsChordTok(mt[0])) cols.push(mt.index); const item = { sec: cur, off: cur.chords.length, chords: cs.map((c, i) => ({ col: cols[i] ?? i * 6, c })), text: "", rep }; lyr.push(item); lastChordLine = item; }
       for (let k = 0; k < rep; k++) cur.chords.push(...cs); out.chordCount += ch.length * rep;
-    } else out.lyricLines++;
+    } else if (/^(print|report|rating|transpose|autoscroll|ultimate guitar|\d[\d,.]* (views|contributions)|x$)/i.test(l)) continue;
+    else { out.lyricLines++; if (lastChordLine && !lastChordLine.text) { lastChordLine.text = l0; lastChordLine = null; } else lyr.push({ sec: cur, off: cur ? cur.chords.length : 0, chords: [], text: l0, rep: 1 }); }
   }
   if (!out.chordCount) { const p2 = gwParseSong(text); if (p2.seq.length) { out.sections = p2.sections.map(x => ({ label: x.label, chords: x.chords })); out.chordCount = p2.seq.length; } }
   /* repeated section headers without chords (e.g. a second chorus): reuse the earlier chords */
@@ -3939,6 +3974,13 @@ function gwImportSheet(raw) {
   /* the sheet shows shapes relative to the capo; MAUS stores sounding chords and the capo */
   if (out.capo) out.sections.forEach(s => s.chords = s.chords.map(c => ({ root: (c.root + out.capo) % 12, q: c.q })));
   out.text = out.sections.map(s => (s.label ? s.label + ": " : "") + s.chords.map(gwStoreName).join(" ")).join("\n");
+  /* place every lyric line on the chord timeline (index of its first chord) */
+  const start = new Map(); let acc = 0; out.sections.forEach(sx => { start.set(sx, acc); acc += sx.chords.length; });
+  const cap = c => ({ root: (c.root + out.capo) % 12, q: c.q });
+  const L = []; out.sections.forEach(sx => { const items = lyr.filter(x => x.sec === sx && !x.hdr), st = start.get(sx), n = sx.chords.length, hasChords = items.some(x => x.chords.length);
+    L.push({ label: sx.label, k: st }); let lastK = st;
+    items.forEach((x, j) => { const k = hasChords ? (x.chords.length ? st + x.off : lastK) : st + Math.floor(j * n / Math.max(1, items.length)); lastK = k; L.push({ k, text: x.text, chords: x.chords.map(cc => ({ col: cc.col, c: cap(cc.c) })) }); }); });
+  out.lyrLines = L.filter(x => x.label || x.text || x.chords?.length); out.hasText = L.some(x => x.text && x.text.trim()); delete out.lyr;
   return out;
 }
 /* direct loading from a link: most chord sites do not allow it (CORS); we try and say so honestly */
@@ -3965,23 +4007,30 @@ function gwViewImport(v, inst) {
   const paste = el("button", { class: "btn primary big", type: "button" }, el("span", { text: "📋 Einfügen" }));
   paste.onclick = async () => { try { const t = await navigator.clipboard.readText(); if (t && t.trim()) { ta.value = t; upd(); return; } setStatus("#gwIStatus", "Die Zwischenablage ist leer. Kopier zuerst das Akkordblatt.", "err"); } catch { setStatus("#gwIStatus", "Der Browser erlaubt das automatische Einfügen hier nicht. Tipp ins Feld darunter und drück Strg+V (am Handy: lange drücken, „Einfügen“).", "err"); ta.focus(); } };
   box.append(el("div", { class: "row" }, paste, el("span", { class: "note", text: "liest das Kopierte direkt ein" })), ta, el("div", { class: "status", id: "gwIStatus", hidden: "" }));
+  gwImportAudioUI(box, inst, r => { res = r; ti.value = r.title || ""; ar.value = ""; show(); pv.scrollIntoView({ behavior: "smooth", block: "start" }); });
   const pv = el("div", { style: "display:grid;gap:10px" }); box.append(pv);
   let res = null;
   const ti = el("input", { type: "text", maxlength: "60", placeholder: "Titel", style: "width:100%" }), ar = el("input", { type: "text", maxlength: "60", placeholder: "Von", style: "width:100%" });
   const cp = el("select", {}); for (let k = 0; k <= 9; k++) cp.append(el("option", { value: k, text: k ? `Kapodaster ${k}. Bund` : "ohne Kapodaster" }));
-  const upd = () => {
-    pv.innerHTML = ""; if (!ta.value.trim()) return; res = gwImportSheet(ta.value);
+  const upd = () => { pv.innerHTML = ""; if (!ta.value.trim()) return; res = gwImportSheet(ta.value); show(); };
+  const show = () => {
+    pv.innerHTML = "";
     if (!res.chordCount) { pv.append(el("div", { class: "status err", text: "Ich habe in dem Text keine Akkorde gefunden. Hast du das ganze Akkordblatt kopiert?" })); return; }
     ti.value = res.title || ti.value; ar.value = res.artist || ar.value; cp.value = res.capo;
     const seq = el("div", { style: "display:grid;gap:6px" }); res.sections.forEach(s => { const r = el("div", { class: "gwseq" }); if (s.label) r.append(el("span", { class: "lbl", text: s.label + ":" })); s.chords.forEach(c => r.append(el("span", { text: gwName(gwSongTransform({ capo: res.capo }, c, inst)) }))); seq.append(r); });
     const uniq = gwParseSong(res.text, true).uniq;
     pv.append(el("h3", { text: "Vorschau" }), el("label", { class: "note", style: "display:grid;gap:4px" }, document.createTextNode("Titel"), ti), el("label", { class: "note", style: "display:grid;gap:4px" }, document.createTextNode("Von"), ar), el("div", { class: "row" }, cp, el("span", { class: "note", text: res.capo ? "Die Griffe unten sind die Griffe mit Kapodaster, wie auf dem Blatt." : "" })), seq,
       el("p", { class: "note", style: "margin:0", text: `${res.sections.length} Abschnitte, ${res.chordCount} Akkorde, ${uniq.length} verschiedene Griffe. ${res.lyricLines} Textzeilen habe ich übersprungen, sie werden nicht gespeichert.` + (res.tuningWarn ? ` Achtung: andere Stimmung (${res.tuningWarn}), die Griffe passen dann nur mit umgestimmter Gitarre.` : "") }));
+    if (res.fromAudio) pv.append(el("div", { class: "row" }, el("span", { class: "note", text: "Passt die Länge nicht?" }), el("button", { class: "btn small", type: "button", text: "Akkorde halb so lang", onclick: () => { res = gwResScale(res, 2); show(); } }), el("button", { class: "btn small", type: "button", text: "Akkorde doppelt so lang", onclick: () => { res = gwResScale(res, .5); show(); } })));
+    if (res.fromAudio) pv.append(el("div", { class: "status", text: "Das sind geschätzte Akkorde aus der Aufnahme. Hör sie dir mit „Probehören“ an und vergleiche mit dem Original. Falsche Akkorde kannst du nach dem Speichern unter „Bearbeiten“ ändern." }));
+    pv.append(el("div", { class: "row" }, el("button", { class: "btn", type: "button", onclick: () => gwPreviewPlay(gwParseSong(res.text, true).seq.slice(0, 16).map(c => gwSongTransform({ capo: res.capo }, c, inst)), inst, res.tempo || 90) }, icon("play"), document.createTextNode("Probehören (MAUS spielt die ersten Takte)")), el("button", { class: "btn small", type: "button", text: "Stopp", onclick: () => jamStop() })));
+    const keepTxt = el("input", { type: "checkbox", ...(res.hasText ? { checked: "" } : { disabled: "" }) });
+    if (res.hasText) pv.append(el("label", { class: "note", style: "display:flex;gap:8px;align-items:flex-start" }, keepTxt, el("span", { text: "Liedtext zum Mitlesen auf diesem Gerät behalten. Er bleibt nur hier im Browser, kommt nicht in die App-Datei und nicht in Exporte. Ohne Haken speichert MAUS nur die Akkorde." })));
     pv.append(el("button", { class: "btn primary big", type: "button", text: "Lied speichern", onclick: () => {
       const title = ti.value.trim() || "Neues Lied", capo = +cp.value, shift = capo - res.capo;
       const text = shift ? gwParseSong(res.text, true).sections.map(s => (s.label ? s.label + ": " : "") + s.chords.map(c => gwStoreName({ root: (c.root + shift + 12) % 12, q: c.q })).join(" ")).join("\n") : res.text;
       const s = { id: "s_" + uid(), title, artist: ar.value.trim(), tempo: res.tempo ? clamp(res.tempo, 40, 180) : 80, text, capo, simple: false, created: Date.now(), imported: true };
-      g.songs.push(s); gwSave(); logActivity("gwsong", null, title + " (Import)"); ta.value = ""; gwUI.songId = s.id; g.song = s.id; gwUI.view = "song"; gwRender(); celebrate(`„${title}“ importiert!`);
+      g.songs.push(s); gwSave(); if (res.hasText && keepTxt.checked) gwLyrSave(s.id, gwLyrShift(res.lyrLines, shift)); logActivity("gwsong", null, title + " (Import)"); ta.value = ""; gwUI.songId = s.id; g.song = s.id; gwUI.view = "song"; gwRender(); celebrate(`„${title}“ importiert!`);
     } }));
   };
   ta.addEventListener("input", upd); ta.addEventListener("paste", () => setTimeout(upd, 0));
@@ -3996,6 +4045,182 @@ function gwCoStartSong(s, inst) {
   Object.assign(gwCo, { inst, plan: { title: s.title, stage: -1, tasks }, idx: 0, streak: 0, fails: 0, pos: 0, marks: null, msg: null });
   gwUI.view = "ueben"; gwRender();
 }
+
+/* ---------- picking (Zupfen): patterns, tab view, playback, note-by-note listening ---------- */
+const GW_PICK = {
+  einfach: { t: "Zupfen: Daumen + Finger", s: "Daumen auf dem Bass, dann drei Finger gleichzeitig.", slots: ["B", "", "123", "", "B2", "", "123", ""] },
+  arpeggio: { t: "Zupfen: Arpeggio", s: "Ein Ton nach dem anderen, rauf und runter.", slots: ["B", "3", "2", "1", "2", "3", "2", "1"] },
+  ballade: { t: "Zupfen: Ballade (Wechselbass)", s: "Der Daumen wechselt zwischen zwei Bass-Saiten, die Finger spielen dazwischen.", slots: ["B", "2", "B2", "1", "B", "2", "B2", "1"] }
+};
+function gwPickSlots(inst, v, pat) {
+  const I = GW_INST[inst], snd = v.f.map((x, i) => x < 0 ? -1 : i).filter(i => i >= 0); if (!snd.length) return [];
+  const b = snd[0];
+  const above = snd.filter(i => i > b), b2 = above[0] ?? b, hi = [...snd].reverse();
+  const role = r => r === "B" ? [b] : r === "B2" ? [b2] : r.split("").map(d => hi[+d - 1]).filter(i => i !== undefined && i !== b);
+  return GW_PICK[pat].slots.map(r => r ? [...new Set(role(r))] : []);
+}
+function gwPickPlay(inst, v, pat, t0, eighth, dest, vel = .55) {
+  const I = GW_INST[inst], a = audio(); gwPickSlots(inst, v, pat).forEach((sl, k) => sl.forEach(i => playNote(a, dest || master, I.sound, I.open[i] + v.f[i], t0 + k * eighth, 1.5, vel)));
+}
+function gwPickTab(inst, v, pat, now = -1) {
+  const I = GW_INST[inst], n = I.open.length, slots = gwPickSlots(inst, v, pat), names = gwStringNames(inst);
+  const order = [...Array(n).keys()].reverse(); /* highest string on top, like a tab */
+  const g = el("div", { class: "gwtab", style: `grid-template-columns:auto repeat(${slots.length},1fr)` });
+  order.forEach(i => { g.append(el("span", { class: "gwtabn", text: names[i] })); slots.forEach((sl, k) => g.append(el("span", { class: (sl.includes(i) ? "on" : "") + (k === now ? " now" : ""), text: sl.includes(i) ? String(v.f[i]) : "–" }))); });
+  g.append(el("span", {})); slots.forEach((_, k) => g.append(el("span", { class: "gwtabc", text: k % 2 ? "+" : String(k / 2 + 1) })));
+  return g;
+}
+/* note list for practice: one note per slot (the top note of a pinch) */
+function gwPickNotes(inst, v, pat) { const I = GW_INST[inst]; return gwPickSlots(inst, v, pat).map((sl, k) => sl.length ? { k, i: sl[sl.length - 1], m: I.open[sl[sl.length - 1]] + v.f[sl[sl.length - 1]] } : null).filter(Boolean); }
+function gwPickFrame(r, now) {
+  const P = gwEar.pick; if (!P) return; const rms = r.gated ? 0 : r.rms;
+  if (P.collect) { if (r.m != null) P.ms.push(r.m); if (P.ms.length >= 5 || now - P.t0 > .25) { P.collect = false; P.cool = now + .12; if (P.ms.length >= 3) P.onNote(Math.round(median(P.ms))); } }
+  else if (now > (P.cool || 0) && !r.gated && rms > Math.max(.01, P.lvl * 1.5)) { P.collect = true; P.t0 = now; P.ms = []; }
+  P.lvl = P.lvl * .8 + rms * .2;
+}
+
+/* ---------- preview: MAUS plays a chord sequence (strummed) ---------- */
+function gwPreviewPlay(seq, inst, bpm) {
+  if (jam.on) jamStop(); if (!seq.length) return; const vs = seq.map(c => gwMain(inst, c)), old = state.tempo; state.tempo = clamp(bpm || 90, 50, 160);
+  jamStart(16 * seq.length, (c, bus, t0, s16) => seq.forEach((_, k) => { if (vs[k]) for (let b = 0; b < 4; b++) gwStrum(inst, vs[k], t0 + (k * 16 + b * 4) * s16, b % 2 ? -1 : 1, b % 2 ? .3 : .5, bus); }), null, null);
+  state.tempo = old; setTimeout(() => { if (jam.on) jamStop(); }, (60 / clamp(bpm || 90, 50, 160)) * 4 * seq.length * 1000 + 600);
+}
+
+/* ---------- listen to a recording and guess the chords ---------- */
+async function gwAudioChords(buf) {
+  const dur = Math.min(buf.duration, 240), sr = 11025, oc = new OfflineAudioContext(1, Math.ceil(dur * sr), sr), s = oc.createBufferSource(); s.buffer = buf; s.connect(oc.destination); s.start(0, 0, dur);
+  const x = (await oc.startRendering()).getChannelData(0); return gwChordsFromSignal(x, sr);
+}
+function gwChordsFromSignal(x, sr) {
+  /* chord per beat, smoothed, then each run of equal chords is rounded to whole bars (robust against small tempo errors) */
+  const bpm = estimateTempo(x, sr), beat = 60 / bpm, { segs, total } = chromaSegments(x, sr, beat), kr = detectKeysFromHist(Array.from(total)), key = { tonic: kr.tonic, mode: kr.mode };
+  const k = c => c ? c.root + "|" + c.q : "";
+  let sc = segs.map(cv => { const e = Array.from(cv).reduce((a, b) => a + b, 0); return e > 1e-6 ? matchChord(Array.from(cv), key) : null; });
+  sc = sc.map((c, i) => { const w = [sc[i - 1], c, sc[i + 1]].filter(Boolean); const cnt = {}; w.forEach(x => cnt[k(x)] = (cnt[k(x)] || 0) + 1); const best = Object.entries(cnt).sort((p, q) => q[1] - p[1])[0]; return best && best[1] >= 2 ? w.find(x => k(x) === best[0]) : c; });
+  let runs = []; sc.forEach(c => { if (!c) { if (runs.length) runs[runs.length - 1].n++; return; } const l = runs[runs.length - 1]; if (l && k(l.c) === k(c)) l.n++; else runs.push({ c, n: 1 }); });
+  for (let i = 0; i < runs.length; i++) if (runs[i].n < 2 && runs.length > 1) { const j = i > 0 ? i - 1 : i + 1; runs[j].n += runs[i].n; runs.splice(i, 1); i = Math.max(-1, i - 2); }
+  const merged = []; runs.forEach(r => { const l = merged[merged.length - 1]; if (l && k(l.c) === k(r.c)) l.n += r.n; else merged.push({ ...r }); });
+  let bpmOut = bpm, per = 4; const cnts = merged.map(r => Math.max(1, Math.round(r.n / 4)));
+  /* tempo heard twice as fast (a common mistake): every chord then lasts an even number of bars */
+  if (bpm > 120 && cnts.length >= 3 && cnts.filter(c => c % 2 === 0).length >= cnts.length * .75) { bpmOut = Math.round(bpm / 2); per = 8; }
+  const bars = []; merged.forEach(r => { for (let j = 0; j < Math.max(1, Math.round(r.n / per)); j++) bars.push({ root: r.c.root, q: r.c.q }); });
+  const cut = bars.slice(0, 64), sections = []; for (let i = 0; i < cut.length; i += 8) sections.push({ label: `Teil ${i / 8 + 1}`, chords: cut.slice(i, i + 8) });
+  return { title: "", artist: "", capo: 0, tempo: bpmOut, sections, chordCount: cut.length, lyricLines: 0, text: sections.map(s => s.label + ": " + s.chords.map(gwStoreName).join(" ")).join("\n"), fromAudio: true, keyNote: keyLabel(key) };
+}
+const gwRec = { mr: null, stream: null, timer: 0 };
+function gwImportAudioUI(box, inst, onRes) {
+  const card = el("div", { class: "box", style: "display:grid;gap:10px;background:var(--soft)" });
+  card.append(el("h3", { text: "Oder: Lied anhören lassen" }), el("p", { class: "note", style: "margin:0", text: "Lad eine Musikdatei, die dir gehört, oder lass MAUS über das Mikrofon zuhören, während das Lied läuft. MAUS schätzt Tempo und Akkorde. Das ist eine Schätzung: bei einer einzelnen Gitarre klappt es gut, bei Band-Aufnahmen mit Gesang liegt etwa jeder dritte bis vierte Akkord daneben." }));
+  const st = el("div", { class: "status", id: "gwAStatus", hidden: "" });
+  const file = el("input", { type: "file", accept: "audio/*", hidden: "" });
+  file.onchange = async () => { const f = file.files[0]; file.value = ""; if (!f) return; setStatus("#gwAStatus", "Ich höre mir das Lied an … (dauert ein paar Sekunden)"); try { const r = await gwAudioChords(await decodeBlob(f)); r.title = f.name.replace(/\.[^.]+$/, "").slice(0, 60); if (!r.chordCount) throw 0; setStatus("#gwAStatus", `Fertig: etwa ${r.tempo} Schläge pro Minute, Tonart ${r.keyNote}, ${r.chordCount} Takte.`, "ok"); onRes(r); } catch { setStatus("#gwAStatus", "Diese Datei konnte ich nicht auswerten. Probier eine MP3-, M4A- oder WAV-Datei.", "err"); } };
+  const fileBtn = el("label", { class: "btn" }, el("span", { text: "🎵 Musikdatei wählen" }), file);
+  const micBtn = el("button", { class: "btn", type: "button" }, icon("mic"), el("span", { text: "Mit Mikrofon zuhören (45 Sekunden)" }));
+  micBtn.onclick = async () => {
+    if (gwRec.mr) { gwRec.mr.stop(); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setStatus("#gwAStatus", NO_MIC, "err"); return; }
+    try { gwRec.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); } catch { setStatus("#gwAStatus", NO_MIC, "err"); return; }
+    const chunks = []; gwRec.mr = new MediaRecorder(gwRec.stream); gwRec.mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+    let left = 45; micBtn.lastChild.textContent = `Stopp (${left} s)`; micBtn.classList.add("rec", "on"); setStatus("#gwAStatus", "● Ich höre zu. Lass das Lied laut laufen, am besten ab dem Anfang.");
+    gwRec.timer = setInterval(() => { left--; if (micBtn.isConnected) micBtn.lastChild.textContent = `Stopp (${left} s)`; if (left <= 0) gwRec.mr?.stop(); }, 1000);
+    gwRec.mr.onstop = async () => { clearInterval(gwRec.timer); gwRec.stream.getTracks().forEach(t => t.stop()); gwRec.mr = null; micBtn.classList.remove("rec", "on"); micBtn.lastChild.textContent = "Mit Mikrofon zuhören (45 Sekunden)"; setStatus("#gwAStatus", "Ich werte aus …");
+      try { const r = await gwAudioChords(await decodeBlob(new Blob(chunks, { type: chunks[0]?.type || "audio/webm" }))); r.title = "Gehörtes Lied"; if (!r.chordCount) throw 0; setStatus("#gwAStatus", `Fertig: etwa ${r.tempo} Schläge pro Minute, Tonart ${r.keyNote}. Gib dem Lied unten einen Namen.`, "ok"); onRes(r); } catch { setStatus("#gwAStatus", "Ich habe zu wenig Musik gehört. Mach das Lied lauter und probier es nochmal.", "err"); } };
+    gwRec.mr.start(500);
+  };
+  card.append(el("div", { class: "row" }, fileBtn, micBtn), st); box.append(card);
+}
+
+/* ---------- practise picking with the coach: note by note ---------- */
+function gwCoStartPick(s, inst, pat = "arpeggio") {
+  const u = gwSongShapes(s, inst).slice(0, 4), tasks = u.map(c => ({ type: "zupf", c, pat }));
+  const g = gwP(); (g.placed ||= {})[inst] ||= Date.now(); gwSave();
+  Object.assign(gwCo, { inst, plan: { title: `${s.title}: ${GW_PICK[pat].t.replace("Zupfen: ", "Zupfen – ")}`, stage: -1, tasks }, idx: 0, streak: 0, fails: 0, pos: 0, marks: null, msg: null });
+  gwUI.view = "ueben"; gwRender();
+}
+function gwCoPickArm(inst) {
+  const t = gwCoTask(); if (!t || t.type !== "zupf" || !gwEar.on) { gwEar.pick = null; return; }
+  const v = gwMain(inst, t.c), notes = gwPickNotes(inst, v, t.pat);
+  gwEar.pick = { lvl: 0, onNote: m => {
+    if (gwCo.lock) return; const want = notes[gwCo.pos]; if (!want) return; const ok = ((m - want.m) % 12 + 12) % 12 === 0;
+    logActivity("gwpick", ok, gwName(t.c));
+    if (ok) { gwCo.pos++; gwCo.marks = null; if (gwCo.pos >= notes.length) { gwCo.okToday++; gwCredit(inst, t.c, "Zupfen"); gwCo.msg = { kind: "ok", text: `Das ganze Zupfmuster für ${gwName(t.c)} sauber! Weiter geht's …` }; gwCoRender(inst); gwCoNext(inst); return; } gwCo.msg = { kind: "ok", text: `✓ ${gwNote(want.m)}. Jetzt die ${gwStrName(inst, notes[gwCo.pos].i)}.` }; }
+    else { gwCo.fails++; const mk = v.f.map(() => null); mk[want.i] = "now"; gwCo.marks = mk; gwCo.msg = { kind: "err", text: `Ich höre ${gwNote(m)}. Dran ist die ${gwStrName(inst, want.i)} (${gwNote(want.m)}).` }; }
+    gwCoRender(inst);
+  } };
+}
+
+/* f = 2: every chord twice (tempo was heard too slow); f = .5: every second bar (heard too fast) */
+function gwResScale(res, f) {
+  let bars = res.sections.flatMap(s => s.chords); bars = f === 2 ? bars.flatMap(c => [c, c]).slice(0, 64) : bars.filter((_, i) => i % 2 === 0);
+  const sections = []; for (let i = 0; i < bars.length; i += 8) sections.push({ label: `Teil ${i / 8 + 1}`, chords: bars.slice(i, i + 8) });
+  return { ...res, tempo: Math.round(f === 2 ? res.tempo * 2 : res.tempo / 2), sections, chordCount: bars.length, text: sections.map(s => s.label + ": " + s.chords.map(gwStoreName).join(" ")).join("\n") };
+}
+
+/* ---------- lyrics to read along (kept only in this browser, never in profiles or the app file) ---------- */
+const gwLyrKey = id => "maus.gw.lyr." + id;
+function gwLyrSave(id, lines) { try { localStorage.setItem(gwLyrKey(id), JSON.stringify(lines.map(x => x.label !== undefined ? { l: x.label, k: x.k } : { k: x.k, t: x.text || "", c: (x.chords || []).map(cc => [cc.col, gwStoreName(cc.c)]) }))); } catch {} }
+function gwLyrLoad(id) { try { const a = JSON.parse(localStorage.getItem(gwLyrKey(id)) || "null"); if (!a) return null; return a.map(x => x.l !== undefined ? { label: x.l, k: x.k } : { k: x.k, text: x.t, chords: x.c.map(([col, n]) => ({ col, c: gwParse(n, true) })).filter(cc => cc.c) }); } catch { return null; } }
+function gwLyrDrop(id) { try { localStorage.removeItem(gwLyrKey(id)); } catch {} }
+function gwLyrShift(lines, sh) { return !sh ? lines : lines.map(x => x.chords ? { ...x, chords: x.chords.map(cc => ({ col: cc.col, c: { root: (cc.c.root + sh + 12) % 12, q: cc.c.q } })) } : x); }
+const gwLyr = { host: null, lines: null, cur: -1 };
+function gwLyrView(s, inst) {
+  const lines = gwLyrLoad(s.id); if (!lines) return null;
+  const box = el("div", { class: "box gwlyrbox" });
+  box.append(el("div", { class: "row", style: "justify-content:space-between;align-items:center" }, el("h3", { style: "margin:0", text: "Text und Griffe" }), el("button", { class: "btn small", type: "button", text: "Text von diesem Gerät löschen", onclick: () => { gwLyrDrop(s.id); gwRender(); } })));
+  const sc = el("div", { class: "gwlyr", id: "gwLyr" });
+  lines.forEach((x, i) => {
+    if (x.label !== undefined) { if (x.label) sc.append(el("div", { class: "gwlyrlbl", text: x.label, "data-k": x.k, "data-i": i })); return; }
+    const row = el("div", { class: "gwlyrline", "data-k": x.k, "data-i": i });
+    if (x.chords.length) { let cr = ""; x.chords.forEach(cc => { const nm = gwName(gwSongTransform(s, cc.c, inst)); if (cr.length < cc.col) cr += " ".repeat(cc.col - cr.length); else if (cr.length) cr += " "; cr += nm; }); row.append(el("div", { class: "gwlyrc", text: cr })); }
+    if (x.text) row.append(el("div", { class: "gwlyrt", text: x.text }));
+    sc.append(row);
+  });
+  box.append(sc); gwLyr.host = sc; gwLyr.lines = lines; gwLyr.cur = -1; return box;
+}
+/* highlight the line that contains chord number k (called by both players) */
+function gwLyrFollow(k) {
+  const sc = gwLyr.host; if (!sc || !sc.isConnected) return; let best = null;
+  sc.querySelectorAll(".gwlyrline").forEach(r => { if (+r.dataset.k <= k) best = r; });
+  if (!best || best.dataset.i === String(gwLyr.cur)) return; gwLyr.cur = +best.dataset.i;
+  sc.querySelectorAll(".gwlyrline.now").forEach(r => r.classList.remove("now")); best.classList.add("now");
+  sc.scrollTo({ top: best.offsetTop - sc.offsetTop - sc.clientHeight / 3, behavior: "smooth" });
+}
+
+/* ---------- play the original recording (your own file) with chords and text in sync ---------- */
+const gwOrig = { url: null, raf: 0, taps: [] };
+function gwOrigView(s, inst, seq) {
+  const box = el("div", { class: "box", style: "display:grid;gap:10px" });
+  box.append(el("h3", { style: "margin:0", text: "Mit dem Original spielen" }), el("p", { class: "note", style: "margin:0", text: "Wähl die Musikdatei des Lieds, die dir gehört. MAUS spielt sie ab, auf Wunsch langsamer (ohne dass es tiefer klingt), und zeigt dazu Griffe und Text. Die Datei bleibt auf deinem Gerät und wird nicht gespeichert." }));
+  const au = el("audio", { preload: "auto" }); au.preservesPitch = true; au.mozPreservesPitch = true; au.webkitPreservesPitch = true;
+  const file = el("input", { type: "file", accept: "audio/*", hidden: "" });
+  const sync = s.sync ||= { offset: 0, bpm: s.tempo || 80, beats: 4 };
+  const st = el("div", { class: "status", hidden: "" });
+  const play = el("button", { class: "btn primary big", type: "button", disabled: "" }, icon("play"), el("span", { text: "Abspielen" }));
+  const speed = el("select", {}, ...[[1, "normal"], [.9, "90 %"], [.75, "75 %"], [.6, "60 %"], [.5, "halb so schnell"]].map(([v, t]) => el("option", { value: v, text: t })));
+  const now = el("div", { class: "gwnow" }), nx = el("div", { class: "note" }), pos = el("div", { class: "note mono" });
+  const info = () => `Erster Akkord bei ${sync.offset.toFixed(1)} s, Tempo ${Math.round(sync.bpm)}, ${sync.beats} Schläge pro Akkord`;
+  const syncTxt = el("span", { class: "note", text: info() });
+  const saveSync = () => { syncTxt.textContent = info(); gwSave(); };
+  file.onchange = async () => {
+    const f = file.files[0]; file.value = ""; if (!f) return; if (gwOrig.url) URL.revokeObjectURL(gwOrig.url); gwOrig.url = URL.createObjectURL(f); au.src = gwOrig.url; play.disabled = false; st.hidden = true;
+    if (!s.syncSet) { try { const buf = await decodeBlob(f); const sr = 11025, dur = Math.min(buf.duration, 90), oc = new OfflineAudioContext(1, Math.ceil(dur * sr), sr), src = oc.createBufferSource(); src.buffer = buf; src.connect(oc.destination); src.start(0, 0, dur); const x = (await oc.startRendering()).getChannelData(0); const bpm = estimateTempo(x, sr); let on = 0; const hop = 256; let pk = 0; for (let i = 0; i < x.length; i++) pk = Math.max(pk, Math.abs(x[i])); for (let i = 0; i < x.length; i += hop) { let e = 0; for (let j = 0; j < hop && i + j < x.length; j++) e = Math.max(e, Math.abs(x[i + j])); if (e > pk * .25) { on = i / sr; break; } } sync.bpm = Math.abs(bpm - (s.tempo || bpm)) / (s.tempo || bpm) < .1 ? s.tempo : bpm; if (sync.bpm > 135 && (s.tempo || 0) < 110) sync.bpm /= 2; sync.offset = +on.toFixed(2); saveSync(); setStatus2(st, "Ich habe Tempo und Anfang geschätzt. Wenn der Text nicht passt: Drück beim ersten Akkord auf „Jetzt!“.", "ok"); } catch { setStatus2(st, "Abspielen geht, aber die Datei konnte ich nicht auswerten. Stell den Anfang mit „Jetzt!“ ein.", "err"); } }
+  };
+  const k = () => Math.max(0, Math.min(seq.length - 1, Math.floor((au.currentTime - sync.offset) / (sync.beats * 60 / sync.bpm))));
+  const tick = () => { if (au.paused || !au.isConnected) return; const kk = au.currentTime < sync.offset ? -1 : k(); pos.textContent = gwFmtT(au.currentTime) + (au.duration ? " / " + gwFmtT(au.duration) : ""); if (kk >= 0 && now.dataset.k !== String(kk)) { now.dataset.k = kk; const c = seq[kk], vv = gwMain(inst, c); now.innerHTML = ""; now.append(el("div", { class: "cn big", text: gwName(c) }), vv ? gwDiagram(inst, vv, { big: true }) : ""); nx.textContent = seq[kk + 1] ? "Gleich: " + gwName(seq[kk + 1]) : ""; gwLyrFollow(kk); } gwOrig.raf = requestAnimationFrame(tick); };
+  play.onclick = () => { if (au.paused) { if (jam.on) jamStop(); if (typeof stopPlayback === "function") stopPlayback(); au.playbackRate = +speed.value; au.play().catch(() => {}); play.firstChild.replaceWith(icon("stop")); play.lastChild.textContent = "Pause"; tick(); } else { au.pause(); play.firstChild.replaceWith(icon("play")); play.lastChild.textContent = "Abspielen"; } };
+  speed.onchange = () => au.playbackRate = +speed.value;
+  au.onended = () => { play.firstChild.replaceWith(icon("play")); play.lastChild.textContent = "Abspielen"; };
+  const tapNow = el("button", { class: "btn", type: "button", text: "Jetzt! (erster Akkord)", onclick: () => { if (!au.src) return; sync.offset = +au.currentTime.toFixed(2); s.syncSet = true; saveSync(); now.dataset.k = ""; } });
+  const tapBeat = el("button", { class: "btn small", type: "button", text: "Tempo mittippen", onclick: () => { const t = performance.now() / 1000; gwOrig.taps = gwOrig.taps.filter(x => t - x < 4).concat(t); if (gwOrig.taps.length >= 4) { const d = []; for (let i = 1; i < gwOrig.taps.length; i++) d.push(gwOrig.taps[i] - gwOrig.taps[i - 1]); sync.bpm = 60 / median(d) * (au.playbackRate || 1); s.syncSet = true; saveSync(); } } });
+  const nud = (txt, f) => el("button", { class: "btn small", type: "button", text: txt, onclick: () => { f(); s.syncSet = true; saveSync(); now.dataset.k = ""; } });
+  const beatsSel = el("select", {}, ...[2, 4, 8].map(b => el("option", { value: b, text: `${b} Schläge pro Akkord` }))); beatsSel.value = sync.beats; beatsSel.onchange = () => { sync.beats = +beatsSel.value; saveSync(); };
+  box.append(el("div", { class: "row" }, el("label", { class: "btn" }, el("span", { text: "🎵 Musikdatei wählen" }), file), play, speed, pos), st,
+    el("div", { class: "row", style: "align-items:center;gap:22px" }, now, nx),
+    el("details", { class: "more" }, el("summary", { text: "Passt der Text nicht zur Musik? Hier einstellen" }), el("div", {}, el("div", { class: "row" }, tapNow, tapBeat, beatsSel), el("div", { class: "row" }, nud("Text früher", () => sync.offset -= .3), nud("Text später", () => sync.offset += .3), nud("Tempo −", () => sync.bpm *= .97), nud("Tempo +", () => sync.bpm *= 1.03)), syncTxt)), au);
+  return box;
+}
+function setStatus2(node, text, kind = "") { node.hidden = !text; node.className = "status" + (kind ? " " + kind : ""); node.textContent = text; }
+function gwFmtT(t) { t = Math.max(0, t || 0); return Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0"); }
 
 init();
 initV3();

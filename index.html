@@ -303,6 +303,11 @@ nav.tabs .grp.us{color:var(--accent)}
 .gwnow{display:grid;justify-items:center;min-width:200px}
 #p-werkstatt .btn[aria-pressed="true"],#p-werkstatt .chip[aria-pressed="true"]{background:var(--c);border-color:var(--c);color:var(--accent-fg)}
 #p-werkstatt textarea{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--surface);color:var(--fg)}
+.gwcoach{border:2px solid var(--c)}
+.gwcoachmain{display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:center}
+@media (max-width:600px){.gwcoachmain{grid-template-columns:1fr;justify-items:center}}
+.gwbigstatus{font-size:18px;font-weight:600}
+.gwseq span.done{border-color:var(--ok);color:var(--ok)}
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -2875,7 +2880,19 @@ async function runSelfTests() {
     await ft("Griff-Werkstatt: bekannte Standardgriffe stehen vorn, leichte Variante für den Anfang", () => { const want = { C: "x32010", G: "320003", D: "xx0232", Am: "x02210", Em: "022000", E: "022100", A: "x02220", Dm: "xx0231", F: "133211" }, bad = []; Object.entries(want).forEach(([n, f]) => { const v = gwMain("gitarre", gwParse(n, true), false); const s = v.f.map(x => x < 0 ? "x" : x).join(""); if (s !== f) bad.push(n + "=" + s); }); const uk = { C: "0003", Am: "2000", F: "2010", G: "0232" }; Object.entries(uk).forEach(([n, f]) => { const s = gwMain("ukulele", gwParse(n, true), false).f.join(""); if (s !== f) bad.push("Ukulele " + n + "=" + s); }); const easyF = gwMain("gitarre", gwParse("F", true), true); if (easyF.lvl > 2) bad.push("leichtes F fehlt"); return { ok: !bad.length, detail: bad.join(", ") || "F leicht: " + easyF.f.map(x => x < 0 ? "x" : x).join("") }; });
     await ft("Griff-Werkstatt: Akkord-Eingabe versteht deutsche und internationale Schreibweisen", () => { const cases = [["Am", 9, "m"], ["F#m", 6, "m"], ["Fism", 6, "m"], ["fis", 6, "m"], ["Bb", 10, ""], ["Hm", 11, "m"], ["As", 8, ""], ["Es7", 3, "7"], ["Asus4", 9, "sus4"], ["Esus", 4, "sus4"], ["Dsus2", 2, "sus2"], ["Cmaj7", 0, "maj7"], ["C/G", 0, ""], ["Gadd9", 7, "add9"], ["D9", 2, "7"], ["Ebm", 3, "m"], ["Fis-Moll", 6, "m"]], bad = []; cases.forEach(([t, r, q]) => { const c = gwParse(t, true); if (!c || c.root !== r || c.q !== q) bad.push(t); }); const b1 = gwParse("B", true), b2 = gwParse("B", false); if (b1.root !== 11 || b2.root !== 10) bad.push("B"); if (gwParse("Xyz", true)) bad.push("Xyz"); const p = gwParseSong("Strophe: Am F C G\nRefrain: F | G | Am | %", true); if (p.seq.length !== 8 || p.sections[0].label !== "Strophe" || p.bad.length) bad.push("Lied"); return { ok: !bad.length, detail: bad.join(", ") || cases.length + " Schreibweisen" }; });
     await ft("Griff-Werkstatt: Kapodaster-Helfer macht ein Lied mit F und B leichter", () => { const s = { text: "F Bb C Dm", capo: 0, simple: false }; const o = gwCapoOptions(s, "gitarre"), best = [...o].sort((a, b) => a.cost - b.cost)[0], zero = o[0]; return { ok: best.k !== 0 && best.cost < zero.cost, detail: `Kapo ${best.k}: ${best.shapes.map(gwName).join(" ")}` }; });
-    await ft("Griff-Werkstatt: Hör-Check erkennt angeschlagene Griffe und meldet falsche (synthetischer Klang)", async () => { const names = ["C", "G", "D", "Am", "Em", "E", "A", "F", "Dm", "A7"], miss = []; let wrongOk = 0; for (const n of names) { const c = gwParse(n, true), v = gwMain("gitarre", c, false); const oc = new OfflineAudioContext(1, 44100 * 1.6, 44100); gwStrum("gitarre", v, 0.02, 1, .8, oc.destination, oc); const buf = await oc.startRendering(); const ch = gwChroma(buf.getChannelData(0).subarray(4410), 44100); if (!gwJudge(ch, c).ok) miss.push(n); const WR = { C: "Am", G: "Em", D: "Dm", Am: "C", E: "Em", A: "F#m", F: "Dm", Dm: "F", A7: "D" }; for (const w of [WR[n], gwName({ root: (c.root + 2) % 12, q: c.q })]) if (w && gwJudge(ch, gwParse(w, true)).ok) wrongOk++; } return { ok: miss.length <= 1 && wrongOk === 0, detail: `${names.length - miss.length} von ${names.length} erkannt` + (miss.length ? ` (nicht: ${miss.join(", ")})` : "") + `, falsche Griffe angenommen: ${wrongOk}` }; });
+    const gwRen = async (inst, f, sr = 44100) => { const oc = new OfflineAudioContext(1, sr * 1.6, sr); const R0 = Math.random; let z = 777; Math.random = () => (z = (z * 16807) % 2147483647) / 2147483647; ksCache.clear(); try { gwStrum(inst, { f }, 0.02, 1, .8, oc.destination, oc); } finally { Math.random = R0; ksCache.clear(); } const b = await oc.startRendering(); const x = b.getChannelData(0).slice(); let s = 12345; for (let i = 0; i < x.length; i++) { s = (s * 16807) % 2147483647; x[i] += (s / 2147483647 - .5) * .01; } return gwSpecFromBuffer(x.subarray(sr * .06), sr); };
+    const gwSh = t => t.split("").map(ch => ch === "x" ? -1 : +ch);
+    await ft("MAUS hört zu: erkennt saubere Griffe und findet die falsche Saite (synthetischer Klang)", async () => { const C = { C: "x32010", G: "320003", D: "xx0232", Am: "x02210", Em: "022000", E: "022100", A: "x02220", F: "133211", Dm: "xx0231", A7: "x02020" }, miss = [], acc = [], loc = []; let nw = 0;
+      for (const [n, t] of Object.entries(C)) { const c = gwParse(n, true), f = gwSh(t), pcs = GW_Q[c.q].iv.map(iv => (c.root + iv) % 12); const r = gwAnalyze(await gwRen("gitarre", f), "gitarre", { f }, c); if (!r.ok) miss.push(n);
+        const i = f.findIndex((x, k) => x >= 0 && !pcs.includes((GW_INST.gitarre.open[k] + x + 1) % 12)); if (i < 0) continue; const g = f.slice(); g[i]++; nw++; const q = gwAnalyze(await gwRen("gitarre", g), "gitarre", { f }, c); if (q.ok) acc.push(n); else if (!q.problems.some(p => p.i === i)) loc.push(n); }
+      const U = { C: "0003", Am: "2000", F: "2010", G: "0232" }; for (const [n, t] of Object.entries(U)) { const f = gwSh(t); if (!gwAnalyze(await gwRen("ukulele", f), "ukulele", { f }, gwParse(n, true)).ok) miss.push("Ukulele " + n); }
+      return { ok: !miss.length && !acc.length && !loc.length, detail: `${14 - miss.length} von 14 sauberen Griffen bestätigt, ${nw - acc.length} von ${nw} falschen Saiten bemerkt` + (loc.length ? `, falsche Saite benannt bei ${loc.join(" ")}` : "") + (miss.length ? `, nicht bestätigt: ${miss.join(" ")}` : "") }; });
+    await ft("MAUS hört zu: unterscheidet Dur und Moll (E/Em, A/Am, D/Dm, G/Gm) in beide Richtungen", async () => { const P = [["E", "022100", "Em", "022000"], ["A", "x02220", "Am", "x02210"], ["D", "xx0232", "Dm", "xx0231"], ["G", "355433", "Gm", "355333"]], bad = []; let k = 0;
+      for (const [a, sa, b, sb] of P) { const Sa = await gwRen("gitarre", gwSh(sa)), Sb = await gwRen("gitarre", gwSh(sb)); const r1 = gwAnalyze(Sb, "gitarre", { f: gwSh(sa) }, gwParse(a, true)), r2 = gwAnalyze(Sa, "gitarre", { f: gwSh(sb) }, gwParse(b, true)); if (r1.ok || !r1.problems.some(p => p.flips === "Moll")) bad.push(b + " statt " + a); else k++; if (r2.ok || !r2.problems.some(p => p.flips === "Dur")) bad.push(a + " statt " + b); else k++; const fb = gwFeedback("gitarre", gwParse(a, true), r1).text; if (!/klingt es nach Moll/.test(fb)) bad.push("Text " + a); }
+      return { ok: !bad.length, detail: bad.length ? "verwechselt: " + bad.join(", ") : `${k} von 8 Verwechslungen gemeldet, mit Hinweis „klingt nach Moll/Dur“` }; });
+    await ft("MAUS hört zu: andere Griffvariante wird akzeptiert, ganz anderer Akkord wird benannt", async () => { const A = gwParse("A", true), shown = gwMain("gitarre", A, false); const r = gwCheckChord(await gwRen("gitarre", gwSh("577655")), "gitarre", A, shown); const C = gwParse("C", true); const q = gwCheckChord(await gwRen("gitarre", gwSh("320003")), "gitarre", C, gwMain("gitarre", C, false)); return { ok: r.ok && !q.ok && q.heard && gwName(q.heard) === "G", detail: `A als Barré: ${r.ok ? "angenommen" + (r.shown ? "" : " (andere Variante)") : "abgelehnt"}; G statt C: ${q.ok ? "angenommen" : "abgelehnt, gehört: " + (q.heard ? gwName(q.heard) : "?")}` }; });
+    await ft("Ablauf: Einstufung, Niveau und Üben mit MAUS gehen nach Erfolg automatisch weiter", async () => { const w0 = who; setWho("kristina"); const g = gwP(); g.inst = "gitarre"; g.mastery = {}; g.placed = {}; [0, 1, 2].forEach(i => gwPlaceStage("gitarre", i)); g.placed.gitarre = Date.now(); const L = gwLevel("gitarre"); gwCo.inst = "gitarre"; Object.assign(gwCo, { plan: gwCoPlan("gitarre"), idx: 0, streak: 0, fails: 0, pos: 0 }); const t0 = gwCoTask(), first = gwName(t0.c);
+      gwCoOutcome("gitarre", { ok: false, problems: [{ i: 3, kind: "fret", heard: 63, want: 62, sev: "fail" }], marks: [null, null, null, "bad", null, null], fails: 1 }); const afterFail = gwCo.idx; for (let k = 0; k < t0.need; k++) gwCoOutcome("gitarre", { ok: true, problems: [], marks: null, fails: 0 }); await new Promise(r => setTimeout(r, 1700)); const ok = L.stage === 3 && L.name === "Lagerfeuer" && first === "Dm" && afterFail === 0 && gwCo.idx === 1 && gwKnows("gitarre", t0.c); setWho(w0); return { ok, detail: `Niveau ${L.name}, Etappe ${L.stage + 1}, erste Aufgabe ${first}, nach Erfolg Aufgabe ${gwCo.idx + 1}` }; });
     await ft("Ablauf: Lieblingslied eingeben, Griffe lernen, Fortschritt und Rekord werden gespeichert", () => { const w0 = who; setWho("kristina"); const g = gwP(); g.inst = "gitarre"; g.songs = [{ id: "s_t", title: "Test", text: "Em Am Em Am", capo: 0, simple: false }]; g.mastery = {}; g.changes = {}; const st0 = gwSongStatus(g.songs[0], "gitarre"); ["Em", "Am"].forEach(n => { for (let i = 0; i < 3; i++) gwCredit("gitarre", gwParse(n, true), "Test"); }); const st1 = gwSongStatus(g.songs[0], "gitarre"); gwChg.count = 22; gwChgFinish("gitarre", gwParse("Em", true), gwParse("Am", true), 60, false); const rec = g.changes.gitarre[gwPairKey("gitarre", gwParse("Em", true), gwParse("Am", true))]; const saved = JSON.parse(store.get("maus.profiles")).kristina.gw; setWho(w0); return { ok: st0.known.length === 0 && st1.missing.length === 0 && rec.best === 22 && saved.songs.length === 1, detail: `vorher ${st0.known.length}/2, nachher ${st1.known.length}/2 Griffe, Rekord ${rec.best}` }; });
     await ft("Ablauf: erster Gitarrenakkord klingt, auch wenn noch nie Ton lief", () => { const keep = { c: ctx, m: master }; ctx = null; master = null; try { strum({ root: 0, q: "" }); return { ok: !!ctx && !!master, detail: "Audio wurde beim ersten Anschlag gestartet" }; } finally { if (ctx && ctx !== keep.c) ctx.close(); ctx = keep.c; master = keep.m; } });
     await ft("Ablauf: Mikrofon ignoriert die eigenen Vorspieltöne", () => { const had = live.stream; live.stream = live.stream || {}; live.muteUntil = 0; const c = audio(); playNote(c, master, "floete", 69, c.currentTime + .05, .5, 0.0001); const gated = live.muteUntil > c.currentTime + .5; if (!had) live.stream = null; live.muteUntil = 0; return { ok: gated, detail: gated ? "Pause bis kurz nach dem Vorspielton" : "keine Pause" }; });
@@ -3208,6 +3225,8 @@ function gwDiagram(inst, v, o = {}) {
   const X = i => x0 + order.indexOf(i) * gw, Y = f => y0 + (f - base + .5) * gh;
   for (let i = 0; i < n; i++) svg.append(sv("line", { x1: X(i), y1: y0, x2: X(i), y2: y0 + rows * gh, stroke: mut, "stroke-width": inst === "gitarre" || I.bass ? 1 + (n - 1 - i) * (I.bass ? .5 : .25) : 1.2 }));
   for (let j = 0; j <= rows; j++) svg.append(sv("line", { x1: X(order[0]), y1: y0 + j * gh, x2: X(order[n - 1]), y2: y0 + j * gh, stroke: j === 0 && base === 1 ? fg : mut, "stroke-width": j === 0 && base === 1 ? (big ? 5 : 3.5) : 1 }));
+  const mk = o.marks, mcol = k => k === "bad" ? cssVar("--warn") : k === "ok" ? cssVar("--ok") : k === "tip" ? cssVar("--idea") : k === "now" ? col : null;
+  if (mk) mk.forEach((k, i) => { const cc = mcol(k); if (cc) svg.append(sv("line", { x1: X(i), y1: y0, x2: X(i), y2: y0 + rows * gh, stroke: cc, "stroke-width": big ? 6 : 4, "stroke-linecap": "round", opacity: k === "ok" ? .55 : .85 })); });
   if (base > 1) { const t = sv("text", { x: left ? W - 4 : 2, y: y0 + gh * .68, "font-size": big ? 14 : 10, fill: fg, "text-anchor": left ? "end" : "start", "font-weight": 700 }); t.textContent = base + "."; svg.append(t); }
   const r = big ? 12 : 7;
   if (v.barre) { const xa = X(v.barre.from), xb = X(v.barre.to); svg.append(sv("rect", { x: Math.min(xa, xb) - r, y: Y(v.barre.fret) - r, width: Math.abs(xb - xa) + 2 * r, height: 2 * r, rx: r, fill: col })); }
@@ -3219,7 +3238,7 @@ function gwDiagram(inst, v, o = {}) {
     if (label && (!v.barre || !(x === v.barre.fret && i >= v.barre.from) || i === v.barre.from)) { const t = sv("text", { x: X(i), y: Y(x) + (big ? 5 : 3.5), "font-size": big ? 14 : 9.5, "text-anchor": "middle", fill: hollow ? col : "#fff", "font-weight": 700 }); t.textContent = label; svg.append(t); }
   });
   if (I.bass) v.f.forEach((x, i) => { if (x === 0) { const t = sv("text", { x: X(i), y: y0 - (big ? 10 : 6), "font-size": big ? 14 : 10, "text-anchor": "middle", fill: col, "font-weight": 800 }); t.textContent = v.role?.[i] || "○"; svg.append(t); } });
-  if (o.names !== false) gwStringNames(inst).forEach((nm, i) => { const t = sv("text", { x: X(i), y: H - (big ? 6 : 3), "font-size": big ? 12 : 8.5, "text-anchor": "middle", fill: mut }); t.textContent = nm; svg.append(t); });
+  if (o.names !== false) gwStringNames(inst).forEach((nm, i) => { const cc = mk && mcol(mk[i]); const t = sv("text", { x: X(i), y: H - (big ? 6 : 3), "font-size": big ? 12 : 8.5, "text-anchor": "middle", fill: cc || mut, "font-weight": cc ? 800 : 400 }); t.textContent = mk && mk[i] === "bad" ? "!" + nm : nm; svg.append(t); });
   return svg;
 }
 function gwStrum(inst, v, t, dir = 1, vel = .75, dest = null, cx = null) {
@@ -3227,52 +3246,6 @@ function gwStrum(inst, v, t, dir = 1, vel = .75, dest = null, cx = null) {
   if (I.bass) { playNote(a, dest, "bass", v.midis[0], at, 1.1, vel); return; }
   const ms = v.f.map((x, i) => x < 0 ? null : I.open[i] + x).filter(m => m !== null);
   (dir > 0 ? ms : [...ms].reverse()).forEach((m, k) => playNote(a, dest, I.sound, m, at + k * .022, 1.6, vel));
-}
-
-/* ---------- listening check (microphone) ---------- */
-function gwTemplate(c) { const t = new Array(12).fill(0); GW_Q[c.q].iv.forEach((iv, k) => { t[(c.root + iv) % 12] = k === 0 ? 1 : .8; }); return t; }
-function gwSim(ch, t) { let d = 0, a = 0, b = 0; for (let i = 0; i < 12; i++) { d += ch[i] * t[i]; a += ch[i] * ch[i]; b += t[i] * t[i]; } return a && b ? d / Math.sqrt(a * b) : 0; }
-function gwJudge(ch, c) {
-  const target = gwSim(ch, gwTemplate(c)); let best = { c, s: target };
-  /* rivals: all major/minor triads plus chords of the same type; overtones of a real string make 7/maj7 colours ambiguous, so those are not rivals */
-  const qs = [...new Set(["", "m", c.q])];
-  for (let r = 0; r < 12; r++) for (const q of qs) { const cc = { root: r, q }, s = gwSim(ch, gwTemplate(cc)); if (s > best.s + 1e-9) best = { c: cc, s }; }
-  const gap = best.s - target, ok = target > .6 && gap < .05;
-  return { ok, sure: ok && target > .72 && gap < .02, target, heard: best.c, gap };
-}
-function gwChroma(x, sr) {
-  const N = 8192, hop = 4096, re = new Float64Array(N), im = new Float64Array(N), ch = new Float64Array(12), binPc = new Int8Array(N / 2).fill(-1);
-  for (let k = 1; k < N / 2; k++) { const f = k * sr / N; if (f >= 75 && f <= 800) binPc[k] = ((Math.round(12 * Math.log2(f / 440)) + 69) % 12 + 12) % 12; }
-  for (let s = 0; s + N <= x.length; s += hop) { for (let i = 0; i < N; i++) { re[i] = x[s + i] * (.5 - .5 * Math.cos(2 * Math.PI * i / N)); im[i] = 0; } fft(re, im); for (let k = 1; k < N / 2; k++) if (binPc[k] >= 0) ch[binPc[k]] += Math.sqrt(Math.hypot(re[k], im[k])); }
-  return [...ch];
-}
-const gwChk = { on: false, timer: 0 };
-async function gwHearCheck(inst, c, stSel) {
-  if (gwChk.on && live.stream) return; gwChk.on = true; const I = GW_INST[inst];
-  setStatus(stSel, I.bass ? "Ich höre zu … Zupf den Ton und lass ihn klingen." : "Ich höre zu … Schlag den Griff einmal kräftig an und lass ihn klingen.");
-  let an = null, fb = null, binPc = null, t0 = null; const acc = new Array(12).fill(0), pitches = [];
-  const finish = () => {
-    if (!gwChk.on) return; gwChk.on = false; clearTimeout(gwChk.timer); liveStop();
-    let res;
-    if (I.bass) { const ms = pitches.filter(m => m != null); if (ms.length < 5) { setStatus(stSel, "Das war zu kurz oder zu leise. Probier's nochmal.", "err"); return; } const pc = ((Math.round(median(ms)) % 12) + 12) % 12; res = { ok: pc === c.root, sure: true, heard: { root: pc, q: "" } }; }
-    else res = gwJudge(acc, c);
-    logActivity("gwcheck", res.ok, gwName(c));
-    if (res.ok) { const n = gwCredit(inst, c, "Hör-Check"); setStatus(stSel, (res.sure ? `Klingt nach ${gwName(c)}!` : `Klingt ziemlich nach ${gwName(c)}.`) + (n >= 3 ? " Der Griff sitzt." : ` Noch ${3 - n}× bis „sitzt“.`), "ok"); }
-    else setStatus(stSel, I.bass ? `Ich höre eher ${pcName(res.heard.root, false)}. Zähl die Bünde nochmal nach.` : `Ich höre eher ${gwName(res.heard)}. Schau, ob alle Finger auf den richtigen Saiten sind und keine Saite schnarrt. (Die Erkennung kann sich auch irren.)`, "err");
-    gwRefresh(true);
-  };
-  const ok = await liveStart(r => {
-    if (!gwChk.on) return; const now = ctx.currentTime;
-    if (t0 === null) { if (!r.gated && r.rms > .015) t0 = now + .06; return; }
-    if (now < t0) return;
-    if (I.bass) pitches.push(r.m);
-    else if (an) { an.getFloatFrequencyData(fb); for (let k = 0; k < fb.length; k++) if (binPc[k] >= 0) acc[binPc[k]] += Math.pow(10, fb[k] / 40); }
-    if (now - t0 > 1.3) finish();
-  });
-  if (!ok) { gwChk.on = false; setStatus(stSel, NO_MIC + " Ohne Mikrofon: Drück „Klappt“, wenn der Griff sauber klingt.", "err"); return; }
-  const c2 = audio(); an = c2.createAnalyser(); an.fftSize = 8192; an.smoothingTimeConstant = 0; c2.createMediaStreamSource(live.stream).connect(an); fb = new Float32Array(an.frequencyBinCount);
-  binPc = new Int8Array(an.frequencyBinCount).fill(-1); for (let k = 1; k < binPc.length; k++) { const f = k * c2.sampleRate / an.fftSize; if (f >= 75 && f <= 800) binPc[k] = ((Math.round(12 * Math.log2(f / 440)) + 69) % 12 + 12) % 12; }
-  gwChk.timer = setTimeout(() => { if (gwChk.on && t0 === null) { gwChk.on = false; liveStop(); setStatus(stSel, "Ich habe nichts gehört. Ist das Mikrofon erlaubt? Spiel etwas lauter.", "err"); } }, 9000);
 }
 
 /* ---------- songs ---------- */
@@ -3305,13 +3278,13 @@ function gwRender() {
   $("#gwInstName").textContent = GW_INST[inst].t; $("#gwLeft").checked = !!g.left;
   gwStatsRender();
   const tabs = $("#gwTabs"); tabs.innerHTML = "";
-  if (!gwUI.view) gwUI.view = g.tab || (g.songs.length ? "lieder" : "reise");
-  [["reise", "Griff-Reise"], ["griffe", "Alle Griffe"], ["lieder", "Meine Lieder"], ["wechsel", "Wechsel-Training"]].forEach(([id, t]) => { const b = el("button", { class: "btn", type: "button", text: t, "aria-pressed": (gwUI.view === id || (id === "lieder" && ["song", "edit"].includes(gwUI.view))) ? "true" : "false" }); b.onclick = () => { if (jam.on) jamStop(); gwUI.view = id; g.tab = id; gwSave(); gwUI.focus = null; gwRender(); }; tabs.append(b); });
+  if (!gwUI.view) gwUI.view = g.tab || "ueben";
+  [["ueben", "Üben mit MAUS"], ["reise", "Griff-Reise"], ["griffe", "Alle Griffe"], ["lieder", "Meine Lieder"], ["wechsel", "Wechsel-Training"]].forEach(([id, t]) => { const b = el("button", { class: "btn", type: "button", text: t, "aria-pressed": (gwUI.view === id || (id === "lieder" && ["song", "edit"].includes(gwUI.view))) ? "true" : "false" }); b.onclick = () => { if (jam.on) jamStop(); gwEarStop(); gwUI.view = id; g.tab = id; gwSave(); gwUI.focus = null; gwRender(); }; tabs.append(b); });
   const v = $("#gwView"); v.innerHTML = "";
-  ({ reise: gwViewStages, griffe: gwViewAll, lieder: gwViewSongs, song: gwViewSong, edit: gwViewEdit, wechsel: gwViewChanges }[gwUI.view] || gwViewStages)(v, inst);
+  ({ ueben: gwViewCoach, reise: gwViewStages, griffe: gwViewAll, lieder: gwViewSongs, song: gwViewSong, edit: gwViewEdit, wechsel: gwViewChanges }[gwUI.view] || gwViewStages)(v, inst);
 }
 function gwFocusBox(host) { const b = el("div", { id: "gwFocus" }); host.append(b); if (gwUI.focus) gwFocusRender(); return b; }
-function gwOpen(c, scroll = true) { gwUI.focus = c; gwUI.variant = 0; gwFocusRender(); const inst = gwInst(); const mv = gwMain(inst, c); if (mv) gwStrum(inst, mv); if (scroll) $("#gwFocus")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+function gwOpen(c, scroll = true) { gwEarStop(); gwUI.focus = c; gwUI.variant = 0; gwFocusRender(); const inst = gwInst(); const mv = gwMain(inst, c); if (mv) gwStrum(inst, mv); if (scroll) $("#gwFocus")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
 function gwFocusRender() {
   const box = $("#gwFocus"); if (!box) return; box.innerHTML = ""; const c = gwUI.focus; if (!c) return;
   const inst = gwInst(), list = gwVoicings(inst, c); if (!list.length) { box.append(el("div", { class: "status err", text: "Für diesen Akkord habe ich auf diesem Instrument keinen spielbaren Griff gefunden." })); return; }
@@ -3328,10 +3301,10 @@ function gwFocusRender() {
   right.append(el("p", { class: "note", style: "margin:0", text: tip }));
   const row = el("div", { class: "row" });
   row.append(el("button", { class: "btn primary", type: "button", onclick: () => gwStrum(inst, v) }, icon("play"), document.createTextNode("Anhören")));
-  row.append(el("button", { class: "btn", type: "button", onclick: () => gwHearCheck(inst, c, "#gwFStatus") }, icon("mic"), document.createTextNode("Hör-Check")));
+  row.append(el("button", { class: "btn rec", type: "button", id: "gwFMic", onclick: () => gwFocusListen(inst, c, v) }, icon("mic"), document.createTextNode("MAUS hört zu")));
   row.append(el("button", { class: "btn", type: "button", onclick: () => { const n = gwCredit(inst, c, "selbst"); setStatus("#gwFStatus", n >= 3 ? "Super, der Griff sitzt!" : `Prima! Noch ${3 - n}× bis „sitzt“.`, "ok"); gwRefresh(true); gwFocusRender(); }, text: "✓ Klappt" }));
   row.append(el("button", { class: "btn small", type: "button", "aria-pressed": isFav ? "true" : "false", onclick: () => { const i = favs.indexOf(gwKey(c)); if (i >= 0) favs.splice(i, 1); else favs.push(gwKey(c)); gwSave(); gwFocusRender(); }, text: isFav ? "♥ Favorit" : "♡ Favorit" }));
-  right.append(row, el("div", { class: "row", style: "align-items:center;gap:8px" }, el("span", { class: "note", text: "Sitzt:" }), gwDots(m.n), el("span", { class: "note", text: m.n >= 3 ? "ja!" : "Dreimal „Klappt“ oder bestandener Hör-Check" })), el("div", { class: "status", id: "gwFStatus", hidden: "" }));
+  right.append(row, el("div", { class: "row", style: "align-items:center;gap:8px" }, el("span", { class: "note", text: "Sitzt:" }), gwDots(m.n), el("span", { class: "note", text: m.n >= 3 ? "ja!" : "Dreimal sauber, MAUS hört zu oder „Klappt“" })), el("div", { class: "status", id: "gwFStatus", hidden: "" }));
   wrap.append(left, right); box.append(wrap);
 }
 function gwCard(inst, c, extra) {
@@ -3531,13 +3504,363 @@ function gwChgFinish(inst, a, b, dur, aborted) {
 }
 
 /* ---------- wiring ---------- */
-STATION_INIT.werkstatt = () => { gwChk.on = false; clearTimeout(gwChk.timer); gwChg.on = false; cancelAnimationFrame(gwChg.raf); gwUI.view = null; gwUI.focus = null; gwRender(); };
+STATION_INIT.werkstatt = () => { gwEarStop(); gwUI.place = null; gwChg.on = false; cancelAnimationFrame(gwChg.raf); gwUI.view = null; gwUI.focus = null; gwRender(); };
 function initGW() {
   $("#gwInstChip").onclick = () => { if (jam.on) jamStop(); gwP().inst = null; gwSave(); gwRender(); };
   $("#gwLeft").onchange = e => { gwP().left = e.target.checked; gwSave(); gwRender(); };
   document.addEventListener("keydown", e => { if (currentTab === "werkstatt" && gwChg.on && (e.key === " " || e.key === "Enter")) { e.preventDefault(); gwChg.hit?.(); } });
   const old = $("#p-guitar .hello");
   if (old) old.after(el("button", { class: "quickgo", type: "button", style: "--c:var(--kristina)", onclick: () => showTab("werkstatt") }, el("div", { class: "av" }, icon("guitar")), el("span", {}, el("b", { text: "Gitarre lernen" }), el("small", { text: "Alle Griffe, eigene Lieblingslieder, Griff-Reise und Wechsel-Training" }))));
+}
+
+/* ---------- Griff-Prüfer: hears every string of a strummed chord ----------
+   We know which shape the player is supposed to hold, so instead of guessing the chord
+   from a blurred colour profile we check each string: is its note there, is a
+   neighbouring fret (or the open string) sounding instead, does a muted string ring?
+   Only harmonics that no other chord note can explain count as evidence. That is what
+   separates E from Em: the G string's G vs G# are both checked on their own. */
+const GW_FFT = 16384, GW_FMAX = 2600;
+const gwHz = m => 440 * Math.pow(2, (m - 69) / 12);
+let gwWin = null;
+function gwSpecNew(sr) { return { mag: new Float64Array(GW_FFT / 2), n: 0, sr, N: GW_FFT }; }
+function gwSpecAddDb(S, fb) { const m = S.mag; for (let k = 0; k < m.length; k++) m[k] += Math.pow(10, fb[k] / 20); S.n++; }
+function gwSpecFromBuffer(x, sr) {
+  const N = GW_FFT, hop = N / 4, S = gwSpecNew(sr), re = new Float64Array(N), im = new Float64Array(N);
+  if (!gwWin) { gwWin = new Float64Array(N); for (let i = 0; i < N; i++) gwWin[i] = .42 - .5 * Math.cos(2 * Math.PI * i / N) + .08 * Math.cos(4 * Math.PI * i / N); }
+  for (let s = 0; s + N <= x.length; s += hop) { for (let i = 0; i < N; i++) { re[i] = x[s + i] * gwWin[i]; im[i] = 0; } fft(re, im); for (let k = 0; k < N / 2; k++) S.mag[k] += Math.hypot(re[k], im[k]) / N; S.n++; }
+  return S;
+}
+function gwPk(S, f) { const k0 = f * S.N / S.sr; if (k0 < 2 || k0 > S.N / 2 - 3) return 0; const d = Math.max(.75, k0 * .0145); let m = 0; for (let k = Math.ceil(k0 - d); k <= Math.floor(k0 + d); k++) if (S.mag[k] > m) m = S.mag[k]; return m / Math.max(1, S.n); }
+function gwFloor(S) { const a = Math.floor(70 * S.N / S.sr), b = Math.floor(GW_FMAX * S.N / S.sr), v = []; for (let k = a; k < b; k += 2) v.push(S.mag[k] / Math.max(1, S.n)); return median(v) || 1e-12; }
+/* is frequency f a low harmonic (1..6) of one of the notes? */
+function gwExplained(f, notes, kmax = 6) { for (const e of notes) { const fe = gwHz(e), k = Math.round(f / fe); if (k >= 1 && k <= kmax && Math.abs(1200 * Math.log2(f / (k * fe))) < 35) return true; } return false; }
+/* evidence of a note = mean of its two strongest usable harmonics (one stray peak is not a note) */
+function gwTop2(a) { if (!a.length) return null; a.sort((x, y) => y - x); return a.length === 1 ? a[0] - 4 : (a[0] + a[1]) / 2; }
+function gwEvidence(S, fl, m, others, kmax = 6) { const a = []; for (let h = 1; h <= 4; h++) { const f = h * gwHz(m); if (f > GW_FMAX) break; if (gwExplained(f, others, kmax)) continue; a.push(20 * Math.log10(gwPk(S, f) / fl + 1e-9)); } return gwTop2(a); }
+function gwStrName(inst, i) { if (inst === "gitarre") return ["tiefe E-Saite", "A-Saite", "D-Saite", "G-Saite", (gwBisH() ? "H" : "B") + "-Saite", "hohe E-Saite"][i]; return gwNote(GW_INST[inst].open[i]) + "-Saite"; }
+function gwNote(m) { return pcName(((m % 12) + 12) % 12, false); }
+/* analyse one spectrum against one voicing */
+function gwAnalyze(S, inst, v, c) {
+  const I = GW_INST[inst], open = I.open, fl = gwFloor(S);
+  const exp = v.f.map((x, i) => x < 0 ? null : open[i] + x), notes = exp.filter(m => m !== null);
+  const pcs = c ? GW_Q[c.q].iv.map(iv => (c.root + iv) % 12) : notes.map(m => m % 12);
+  const third = c ? GW_Q[c.q].iv.find(iv => iv === 3 || iv === 4) : undefined;
+  const ev = exp.map((m, i) => { if (m === null) return null; const others = notes.slice(); others.splice(others.indexOf(m), 1); return gwEvidence(S, fl, m, others); });
+  const known = ev.filter(e => e !== null), top = known.length ? Math.max(...known) : -99;
+  const res = { ok: false, quiet: false, problems: [], top, marks: exp.map(m => m === null ? null : "ok"), score: 0 };
+  if (top < 12) { res.quiet = true; res.marks = exp.map(() => null); return res; }
+  /* Explain the sound step by step: always accept the loudest thing that is wrong (a neighbouring fret,
+     a muted string that rings, any other note that does not belong) and let its overtones explain the rest.
+     This keeps one mistake from causing follow-up false alarms on other strings. */
+  const weakOf = i => ev[i] !== null && (ev[i] < top - 24 || ev[i] < 6);
+  const lv = f => 20 * Math.log10(gwPk(S, f) / fl + 1e-9);
+  const altScore = (i, notesX) => {
+    const m = exp[i], weak = weakOf(i); let best = null;
+    for (const d of [-2, -1, 1, 2, -v.f[i]]) {
+      const p = m + d; if (d === 0 || p < open[i]) continue; if (notes.some(n => (n - p) % 12 === 0)) continue;
+      const As = [], Xs = [], others = notes.slice(); others.splice(others.indexOf(m), 1);
+      let low = null; for (let h = 1; h <= 4; h++) { const fp = h * gwHz(p), fm = h * gwHz(m); if (fp > GW_FMAX || fm > GW_FMAX) break; if (gwExplained(fp, notesX, 9)) continue; const x = lv(fp); As.push(x); if (h <= 2 && (low === null || x > low)) low = x; if (!gwExplained(fm, others, 9)) Xs.push(lv(fm)); }
+      let A = gwTop2(As); const X = gwTop2(Xs); if (A !== null && low !== null) A = Math.min(A, low + 10); if (A === null) continue; const ref = X ?? (top - 9);
+      /* strict test, or a relaxed one when the wanted note is (nearly) silent: then the neighbour explains why */
+      let sc = Math.min(A - (ref - 3), A - (top - 18), A - 8); if (weak) sc = Math.max(sc, Math.min(A - (ref + 4), A - (top - 28), A - 6));
+      if (sc > 0 && (!best || sc > best.sc)) best = { kind: "alt", i, p, sc };
+    }
+    return best;
+  };
+  /* a ringing string or stray note must show its own low partials, not just one overtone shared with something else */
+  const evLow = (m, notesX) => { const a = gwEvidence(S, fl, m, notesX, 9); if (a === null) return null; let lo = null; for (let h = 1; h <= 2; h++) { const f = h * gwHz(m); if (f > GW_FMAX || gwExplained(f, notesX, 9)) continue; const x = lv(f); if (lo === null || x > lo) lo = x; } const f1 = gwHz(m), h1 = gwExplained(f1, notesX, 9) ? null : lv(f1); let r = lo === null ? a - 6 : Math.min(a, lo + 6); if (h1 !== null && h1 < r - 20) r = h1 + 20; return r; };
+  const notesX = notes.slice(), found = {}, rang = {};
+  for (let guard = 0; guard < 8; guard++) {
+    let pick = null; const take = c2 => { if (c2 && c2.sc > 0 && (!pick || c2.sc > pick.sc)) pick = c2; };
+    exp.forEach((m, i) => { if (m !== null && !found[i]) take(altScore(i, notesX)); });
+    exp.forEach((m, i) => { if (m !== null || rang[i]) return; const o = open[i]; if (notesX.includes(o) || gwExplained(gwHz(o), notesX)) return; const a = evLow(o, notesX); if (a === null) return; const tip = pcs.includes(o % 12); take({ kind: "ring", i, p: o, tip, sc: Math.min(a - (top - (tip ? 9 : 15)), a - 8) }); });
+    for (let m = open[0]; m <= Math.max(...open) + 7; m++) { if (pcs.includes(m % 12) || notesX.includes(m)) continue; const a = evLow(m, notesX); if (a !== null) take({ kind: "foreign", p: m, sc: Math.min(a - (top - 10), a - 8) }); }
+    if (!pick) break; notesX.push(pick.p);
+    if (pick.kind === "alt") found[pick.i] = pick;
+    else if (pick.kind === "ring") { rang[pick.i] = 1; res.problems.push({ i: pick.i, kind: "mutedRings", heard: pick.p, sev: pick.tip ? "tip" : "fail" }); res.marks[pick.i] = pick.tip ? "tip" : "bad"; }
+    else { let si = -1, bd = 99; exp.forEach((e, i) => { if (found[i] || rang[i]) return; const d = e === null ? (pick.p === open[i] ? 0 : 99) : Math.abs(pick.p - e) <= 2 ? Math.abs(pick.p - e) : pick.p === open[i] ? 0 : 99; if (d < bd) { bd = d; si = i; } });
+      if (si >= 0 && exp[si] !== null) found[si] = { p: pick.p }; else if (si >= 0) { rang[si] = 1; res.problems.push({ i: si, kind: "mutedRings", heard: pick.p, sev: "fail" }); res.marks[si] = "bad"; } else res.problems.push({ i: -1, kind: "foreign", heard: pick.p, sev: "fail" }); }
+  }
+  exp.forEach((m, i) => {
+    if (m === null) return; const worst = found[i];
+    if (worst) { const isOpen = worst.p === open[i]; const tPc = third !== undefined ? (c.root + third) % 12 : -1, altT = third === 3 ? (c.root + 4) % 12 : third === 4 ? (c.root + 3) % 12 : -1; res.problems.push({ i, kind: isOpen && v.f[i] > 0 ? "open" : "fret", heard: worst.p, want: m, fret: v.f[i], sev: "fail", flips: m % 12 === tPc && worst.p % 12 === altT ? (third === 3 ? "Dur" : "Moll") : "" }); res.marks[i] = "bad"; return; }
+    if (weakOf(i)) { const unique = notes.filter(n => n % 12 === m % 12).length === 1, needed = c ? GW_Q[c.q].req.map(iv => (c.root + iv) % 12).includes(m % 12) : true; res.problems.push({ i, kind: "missing", want: m, sev: unique && needed ? "fail" : "tip" }); res.marks[i] = unique && needed ? "bad" : "tip"; }
+  });
+  const fails = res.problems.filter(p => p.sev === "fail").length;
+  res.ok = fails === 0; res.fails = fails; res.score = known.reduce((a, b) => a + Math.max(0, b - top + 30), 0) - fails * 40 - (res.problems.length - fails) * 8;
+  return res;
+}
+/* check a chord: shown shape first, then the other usual shapes (the player may use another variant) */
+function gwCheckChord(S, inst, c, shown) {
+  const I = GW_INST[inst];
+  if (I.bass) return gwCheckBassSpec(S, inst, c);
+  const vs = [shown, ...gwVoicings(inst, c).slice(0, 8)].filter((v, k, a) => v && a.indexOf(v) === k);
+  let best = null;
+  vs.forEach((v, k) => { const r = gwAnalyze(S, inst, v, c); r.v = v; r.shown = k === 0; if (!best || r.fails < best.fails || (r.fails === best.fails && (r.problems.length < best.problems.length || (r.problems.length === best.problems.length && r.shown && !best.shown)))) best = r; });
+  if (!best.quiet && !best.ok && best.fails >= 2) best.heard = gwGuess(S, inst);
+  return best;
+}
+function gwGuess(S, inst) {
+  /* triads first: a seventh chord only wins when no plain triad fits */
+  let best = null;
+  for (const qs of [["", "m"], ["7", "m7"]]) { for (const q of qs) for (let r = 0; r < 12; r++) { const c = { root: r, q }; gwVoicings(inst, c).slice(0, 3).forEach(v => { const a = gwAnalyze(S, inst, v, c); if (!best || a.fails < best.fails || (a.fails === best.fails && a.score > best.score)) best = { c, fails: a.fails, score: a.score }; }); } if (best && best.fails === 0) return best.c; }
+  return null;
+}
+function gwCheckBassSpec(S, inst, c) {
+  const fl = gwFloor(S); let best = null;
+  for (let m = 28; m < 64; m++) { const e = gwEvidence(S, fl, m, []) ?? -99; const lower = gwEvidence(S, fl, m - 12, []) ?? -99; const sc = e + (lower > e - 6 ? -20 : 0); if (!best || sc > best.sc) best = { m, sc, e }; }
+  if (!best || best.e < 18) return { quiet: true, ok: false, problems: [], marks: [] };
+  const ok = best.m % 12 === c.root; return { ok, problems: ok ? [] : [{ kind: "bass", heard: best.m, sev: "fail" }], marks: [], fails: ok ? 0 : 1 };
+}
+/* friendly words for a result */
+function gwFeedback(inst, c, r) {
+  if (r.quiet) return { kind: "err", text: "Ich höre nur ganz wenig. Schlag kräftiger an oder geh näher ans Mikrofon." };
+  const n = gwName(c);
+  if (r.problems.some(p => p.kind === "bass")) return { kind: "err", text: `Ich höre ${gwNote(r.problems[0].heard)}, gesucht ist ${pcName(c.root, false)}. Zähl die Bünde nochmal nach.` };
+  const probs = [...r.problems].sort((a, b) => (a.sev === "fail" ? 0 : 1) - (b.sev === "fail" ? 0 : 1));
+  const lines = probs.map(p => {
+    const s = gwStrName(inst, p.i);
+    if (p.kind === "fret") { const d = p.heard - p.want, nb = Math.abs(d) === 1 ? "einen Bund" : "zwei Bünde"; return `Auf der ${s} höre ich ${gwNote(p.heard)} statt ${gwNote(p.want)}: ${p.fret === 0 ? "Diese Saite soll leer klingen, nimm den Finger dort weg." : d > 0 ? `Der Finger ist ${nb} zu weit Richtung Korpus.` : `Der Finger muss ${nb} weiter Richtung Korpus.`}${p.flips ? ` Deshalb klingt es nach ${p.flips}.` : ""}`; }
+    if (p.kind === "open") return `Die ${s} klingt leer. Drück den Finger dort fester, direkt hinter dem Bundstäbchen.${p.flips ? ` Deshalb klingt es nach ${p.flips}.` : ""}`;
+    if (p.kind === "missing") return p.sev === "fail" ? `Die ${s} klingt nicht. Wahrscheinlich berührt ein Finger sie. Stell die Finger steiler auf.` : `Tipp: Die ${s} ist sehr leise. Stell die Finger steiler auf.`;
+    if (p.kind === "foreign") return `Ich höre ein ${gwNote(p.heard)}, das nicht zu ${n} gehört. Vergleich deine Finger mit dem Bild.`;
+    if (p.kind === "mutedRings") return p.sev === "fail" ? `Die ${s} soll nicht klingen (×). Schlag sie nicht mit an.` : `Tipp: Die ${s} (×) klingt mit. Das ist nicht schlimm, sauberer ist es ohne.`;
+    return "";
+  }).filter(Boolean);
+  if (r.ok) return { kind: "ok", text: (r.shown === false ? `Sauber! Das ist ${n} in einer anderen Griffvariante.` : `Sauber! ${n} klingt richtig, alle Saiten passen.`) + (lines.length ? " " + lines.join(" ") : "") };
+  let head = r.fails >= 3 && r.heard ? `Das klingt eher nach ${gwName(r.heard)} als nach ${n}. ` : r.fails >= 3 ? `Das klingt noch nicht nach ${n}. Vergleich die Finger mit dem Bild. ` : "Fast! ";
+  return { kind: "err", text: head + lines.slice(0, 2).join(" ") };
+}
+
+/* ---------- more stages for players who already know the basics ---------- */
+GW_STAGES.gitarre.push(
+  { t: "Barré überall", s: "Mit dem Barré-Griff wanderst du über das Griffbrett. Gleiche Form, neuer Akkord.", c: "Bb Cm F#m Gm", play: "Gm Bb F Cm" },
+  { t: "Jazz-Farben", s: "Septakkorde mit weichem Klang, wie in Jazz und Soul.", c: "Dm7 G7 Am7 Fmaj7", play: "Dm7 G7 Cmaj7 Am7" }
+);
+GW_STAGES.ukulele.push({ t: "Weiche Farben", s: "Sept- und Major-7-Griffe für ruhige Lieder.", c: "Am7 Dm7 Cmaj7 Fmaj7", play: "Cmaj7 Am7 Dm7 G7" });
+GW_STAGES.bariton.push({ t: "Barré-Profi", s: "Ein Finger über alle Saiten.", c: "F Bm", play: "G Bm C D" });
+
+/* ---------- the ear: continuous listening, one result per strum ---------- */
+const gwEar = { on: false, an: null, fb: null, st: "wait", lvl: 0, t0: 0, S: null, pitches: [], cb: null, onState: null, sbs: null, coolUntil: 0 };
+async function gwEarStart(cb, onState) {
+  gwEar.cb = cb; gwEar.onState = onState || (() => {}); gwEar.sbs = null;
+  if (gwEar.on && live.stream) { gwEar.st = "wait"; gwEar.onState("wait"); return true; }
+  const ok = await liveStart(gwEarFrame); if (!ok) return false;
+  const c = audio(); gwEar.an = c.createAnalyser(); gwEar.an.fftSize = GW_FFT; gwEar.an.smoothingTimeConstant = 0; c.createMediaStreamSource(live.stream).connect(gwEar.an); gwEar.fb = new Float32Array(gwEar.an.frequencyBinCount);
+  Object.assign(gwEar, { on: true, st: "wait", lvl: 0 }); gwEar.onState("wait"); return true;
+}
+function gwEarStop() { const was = gwEar.on; gwEar.on = false; gwEar.cb = null; gwEar.sbs = null; try { gwEar.an?.disconnect(); } catch {} if (was) liveStop(); }
+function gwEarFrame(r) {
+  if (!gwEar.on) return; const now = ctx.currentTime, rms = r.gated ? 0 : r.rms;
+  if (gwEar.sbs) { gwSbsFrame(r, now); return; }
+  if (gwEar.st === "wait") {
+    if (!r.gated && rms > Math.max(.012, gwEar.lvl * 2.2)) { Object.assign(gwEar, { st: "listen", t0: now, S: gwSpecNew(audio().sampleRate), pitches: [] }); gwEar.onState("listen"); }
+    gwEar.lvl = gwEar.lvl * .85 + rms * .15; return;
+  }
+  if (gwEar.st === "listen") {
+    if (now >= gwEar.t0 + .12) { gwEar.an.getFloatFrequencyData(gwEar.fb); gwSpecAddDb(gwEar.S, gwEar.fb); if (r.m != null) gwEar.pitches.push(r.m); }
+    if (now > gwEar.t0 + 1.0) { gwEar.st = "cool"; gwEar.coolUntil = now + .2; gwEar.lvl = rms; const res = { S: gwEar.S, pitches: gwEar.pitches }; try { gwEar.cb?.(res); } catch (e) { console.error(e); } }
+    return;
+  }
+  gwEar.lvl = gwEar.lvl * .7 + rms * .3; if (now > gwEar.coolUntil) { gwEar.st = "wait"; gwEar.onState("wait"); }
+}
+/* judge one strum (or one plucked bass note) */
+function gwHearResult(inst, c, v, res) {
+  if (GW_INST[inst].bass) { const ms = res.pitches.filter(m => m != null); if (ms.length < 5) return { quiet: true, ok: false, problems: [], marks: [] }; const m = Math.round(median(ms)), ok = ((m - c.root) % 12 + 12) % 12 === 0; return { ok, fails: ok ? 0 : 1, problems: ok ? [] : [{ kind: "bass", heard: m, sev: "fail" }], marks: [] }; }
+  return gwCheckChord(res.S, inst, c, v);
+}
+
+/* ---------- string by string: pluck each string alone, MAUS names the note ---------- */
+function gwSbsStart(inst, v, onUpdate, onDone) {
+  const order = v.f.map((x, i) => x < 0 ? -1 : i).filter(i => i >= 0);
+  gwEar.sbs = { inst, v, order, k: 0, marks: v.f.map(() => null), hist: [], heard: {}, waitUntil: 0, onUpdate, onDone };
+  gwEar.sbs.marks[order[0]] = "now"; onUpdate(gwEar.sbs, `Zupf nur die ${gwStrName(inst, order[0])}.`);
+}
+function gwSbsFrame(r, now) {
+  const s = gwEar.sbs; if (!s || now < s.waitUntil) return;
+  if (r.gated || r.m == null || r.rms < .01) { s.hist = []; return; }
+  s.hist.push(r.m); if (s.hist.length < 6) return; const last = s.hist.slice(-6); if (Math.max(...last) - Math.min(...last) > .6) return;
+  const I = GW_INST[s.inst], i = s.order[s.k], want = I.open[i] + s.v.f[i], m = Math.round(median(last)), ok = ((m - want) % 12 + 12) % 12 === 0;
+  s.marks[i] = ok ? "ok" : "bad"; s.heard[i] = m; s.hist = []; s.k++; s.waitUntil = now + .7;
+  let txt = ok ? `${gwStrName(s.inst, i)}: ${gwNote(want)} stimmt.` : gwSbsHint(s.inst, i, want, m, s.v.f[i]);
+  if (s.k < s.order.length) { s.marks[s.order[s.k]] = "now"; txt += ` Jetzt die ${gwStrName(s.inst, s.order[s.k])}.`; s.onUpdate(s, txt, ok); }
+  else { const bad = s.order.filter(j => s.marks[j] === "bad"); gwEar.sbs = null; gwEar.st = "cool"; gwEar.coolUntil = now + .8; s.onUpdate(s, txt, ok); s.onDone(s, bad); }
+}
+function gwSbsHint(inst, i, want, m, fret) {
+  const I = GW_INST[inst], d = (((m - want) % 12) + 18) % 12 - 6, open = ((m - I.open[i]) % 12 + 12) % 12 === 0;
+  let h = `${gwStrName(inst, i)}: Ich höre ${gwNote(m)}, richtig wäre ${gwNote(want)}.`;
+  if (open && fret > 0) h += " Die Saite klingt leer: Drück den Finger fester, direkt hinter dem Bundstäbchen.";
+  else if (Math.abs(d) <= 2) h += d > 0 ? ` Der Finger ist ${d === 1 ? "einen Bund" : "zwei Bünde"} zu weit Richtung Korpus.` : ` Der Finger muss ${d === -1 ? "einen Bund" : "zwei Bünde"} weiter Richtung Korpus.`;
+  else h += " Prüf, ob der Finger auf der richtigen Saite liegt. Ist die Saite gestimmt?";
+  return h;
+}
+
+/* ---------- levels and placement ---------- */
+const GW_LEVELS = ["Neu dabei", "Erste Griffe", "Lagerfeuer", "Fortgeschritten", "Profi"];
+function gwStageIdx(inst) { const st = GW_STAGES[inst] || []; const i = st.findIndex(s => !gwParseSong(s.c, true).uniq.every(c => gwKnows(inst, c))); return i < 0 ? st.length : i; }
+function gwLevel(inst) { const n = gwStageIdx(inst), tot = (GW_STAGES[inst] || []).length; const k = n >= tot ? 4 : Math.min(3, Math.ceil(n * 3 / Math.max(1, tot))); return { k, name: GW_LEVELS[k], stage: n, tot }; }
+function gwMaster(inst, c, how) { const m = gwM(inst, c), was = m.n >= 3; m.n = Math.max(m.n, 3); m.at = Date.now(); gwSave(); if (!was) { logActivity("gwgriff", true, gwName(c) + " (" + how + ")"); } return !was; }
+function gwPlaceStage(inst, i) { gwParseSong(GW_STAGES[inst][i].c, true).uniq.forEach(c => gwMaster(inst, c, "Einstufung")); }
+function gwPlaceFinish(inst) { const g = gwP(); (g.placed ||= {})[inst] = Date.now(); const L = gwLevel(inst); if (L.k >= 2) g.easy = false; gwSave(); gwUI.place = null; gwCo.plan = null; celebrate(`Dein Niveau: ${L.name}`); gwRender(); }
+function gwViewPlace(v, inst) {
+  const st = GW_STAGES[inst] || [], P = gwUI.place;
+  const box = el("div", { class: "box", style: "display:grid;gap:14px" }); v.append(box);
+  if (!P) {
+    box.append(el("h2", { text: "Wie gut spielst du schon?" }), el("p", { class: "note", text: "Damit du nicht bei null anfangen musst, wenn du schon etwas kannst. Du kannst die Einstufung jederzeit neu machen." }));
+    const opts = el("div", { class: "options" });
+    const mk = (t, s, fn) => { const b = el("button", { type: "button", class: "person", style: "--c:var(--kristina);--soft:var(--kristina-soft)" }, el("b", { text: t, style: "font-size:20px" }), el("span", { class: "what", text: s })); b.onclick = fn; opts.append(b); };
+    mk("Ganz neu", "Ich fange bei null an.", () => { gwPlaceFinish(inst); });
+    mk("Ein paar Griffe", "Ich kenne schon einige Griffe.", () => { gwUI.place = { i: 0, phase: "ask" }; gwRender(); });
+    mk("Ich spiele schon länger", "Ich kann viele Griffe und will weiterkommen.", () => { gwUI.place = { i: 0, phase: "ask", fast: true }; gwRender(); });
+    box.append(opts); return;
+  }
+  if (P.i >= st.length) { gwPlaceFinish(inst); return; }
+  const s = st[P.i], ch = gwParseSong(s.c, true).uniq;
+  box.append(el("div", { class: "row", style: "justify-content:space-between" }, el("h2", { text: `Einstufung: ${P.i + 1}. ${s.t}` }), el("span", { class: "badge2", text: `${P.i + 1} von ${st.length}` })));
+  box.append(el("div", { class: "gwbar" }, el("span", { style: `width:${Math.round(P.i / st.length * 100)}%` })));
+  if (P.phase === "ask") {
+    box.append(el("p", { class: "lead", text: "Kannst du diese Griffe schon sauber greifen?" }));
+    const g = el("div", { class: "gwgrid" }); ch.forEach(c => { const vv = gwMain(inst, c, false); g.append(el("div", { class: "gwcard", style: "cursor:default" }, el("b", { text: gwName(c) }), vv ? gwDiagram(inst, vv, { names: false }) : "")); }); box.append(g);
+    const row = el("div", { class: "row" });
+    row.append(el("button", { class: "btn primary big", type: "button", text: "Ja, kann ich", onclick: () => { gwPlaceStage(inst, P.i); P.i++; gwRender(); } }));
+    row.append(el("button", { class: "btn big", type: "button", onclick: () => { P.phase = "listen"; P.k = 0; P.ok = 0; gwRender(); } }, icon("mic"), document.createTextNode("Vorspielen, MAUS hört zu")));
+    row.append(el("button", { class: "btn big", type: "button", text: "Noch nicht", onclick: () => gwPlaceFinish(inst) }));
+    box.append(row); return;
+  }
+  /* listen: play each chord of the stage once */
+  const c = ch[P.k], vv = gwMain(inst, c, false);
+  const diag = el("div", { id: "gwPlDiag" }, gwDiagram(inst, vv, { big: true }));
+  box.append(el("div", { class: "row", style: "gap:22px;align-items:center" }, diag, el("div", { style: "display:grid;gap:8px" }, el("span", { class: "note", text: `Griff ${P.k + 1} von ${ch.length}` }), el("span", { class: "cn big", text: gwName(c) }), el("span", { class: "note", text: "Greif den Akkord und schlag ihn einmal an." }))));
+  const stt = el("div", { class: "status", id: "gwPlStatus", text: "Ich starte das Mikrofon …" }); box.append(stt);
+  const next = ok => { if (ok) P.ok++; P.k++; if (P.k >= ch.length) { const all = P.ok === ch.length; gwEarStop(); if (all) { gwPlaceStage(inst, P.i); P.i++; P.phase = "ask"; gwRender(); } else gwPlaceFinish(inst); } else gwRender(); };
+  box.append(el("div", { class: "row" }, el("button", { class: "btn small", type: "button", text: "Klappt bei mir (ohne Mikrofon)", onclick: () => next(true) }), el("button", { class: "btn small", type: "button", text: "Kann ich noch nicht", onclick: () => next(false) })));
+  gwEarStart(res => {
+    const r = gwHearResult(inst, c, vv, res), fb = gwFeedback(inst, c, r); if (!$("#gwPlStatus")) return;
+    $("#gwPlDiag").replaceChildren(gwDiagram(inst, r.v || vv, { big: true, marks: r.marks })); setStatus("#gwPlStatus", fb.text, fb.kind);
+    if (r.ok) setTimeout(() => next(true), 1100);
+  }, s2 => { if ($("#gwPlStatus") && s2 === "wait" && !$("#gwPlStatus").classList.contains("err") && !$("#gwPlStatus").classList.contains("ok")) setStatus("#gwPlStatus", "● MAUS hört zu. Schlag den Griff an."); }).then(ok => { if (!ok) setStatus("#gwPlStatus", NO_MIC + " Benutz die Knöpfe darunter.", "err"); });
+}
+
+/* ---------- coach: MAUS listens, confirms, and moves on by itself ---------- */
+const gwCo = { plan: null, idx: 0, streak: 0, fails: 0, pos: 0, marks: null, msg: null, okToday: 0, inst: null, lock: false };
+function gwCoPlan(inst) {
+  const st = GW_STAGES[inst] || [], si = gwStageIdx(inst), need = gwLevel(inst).k >= 2 ? 2 : 3;
+  if (si >= st.length) {
+    const g = gwP(), pool = []; const add = c => { if (c && !pool.some(x => x.root === c.root && x.q === c.q)) pool.push(c); };
+    g.songs.forEach(s => gwSongStatus(s, inst).missing.forEach(add)); (g.favs[inst] || []).map(gwFromKey).filter(c => !gwKnows(inst, c)).forEach(add);
+    const tasks = pool.slice(0, 4).map(c => ({ type: "griff", c, need }));
+    const song = g.songs.find(s => gwSongShapes(s, inst).length); if (song) { const seq = gwParseSong(song.text).seq.slice(0, 12).map(c => gwSongTransform(song, c, inst)); tasks.push({ type: "folge", t: `Dein Lied: ${song.title}`, seq }); }
+    if (!tasks.length) { const all = st.flatMap(s => gwParseSong(s.c, true).uniq); const pick = [...all].sort(() => Math.random() - .5).slice(0, 4); tasks.push({ type: "folge", t: "Wiederholung: bunt gemischt", seq: [...pick, ...pick] }); }
+    return { title: "Freies Üben", stage: -1, tasks };
+  }
+  const s = st[si], ch = gwParseSong(s.c, true).uniq, tasks = [];
+  ch.filter(c => !gwKnows(inst, c)).forEach(c => tasks.push({ type: "griff", c, need }));
+  if (ch.length >= 2) { const seq = []; for (let k = 0; k < 6; k++) seq.push(ch[k % 2]); tasks.push({ type: "folge", t: `Wechsel: ${gwName(ch[0])} ↔ ${gwName(ch[1])}`, seq }); }
+  const prog = gwParseSong(s.play, true).seq; tasks.push({ type: "folge", t: "Die Runde: " + prog.map(gwName).join(" – "), seq: [...prog, ...prog], final: true });
+  return { title: `${si + 1}. ${s.t}`, stage: si, tasks };
+}
+function gwCoTask() { return gwCo.plan?.tasks[gwCo.idx]; }
+function gwCoChord() { const t = gwCoTask(); return t ? (t.type === "griff" ? t.c : t.seq[gwCo.pos]) : null; }
+function gwCoShape(inst, c) { return gwMain(inst, c); }
+function gwViewCoach(v, inst) {
+  const g = gwP(), L = gwLevel(inst);
+  if (gwCo.inst !== inst) { gwCo.plan = null; gwCo.inst = inst; }
+  const head = el("div", { class: "row", style: "justify-content:space-between;align-items:center" });
+  const lv = el("div", { class: "levelbar", style: "gap:12px" }, el("span", { class: "lv" }, ...GW_LEVELS.map((_, k) => el("i", { class: k <= L.k ? "on" : "" })), document.createTextNode(` Niveau: ${L.name}`)));
+  head.append(lv, el("button", { class: "btn small", type: "button", text: g.placed?.[inst] ? "Einstufung neu machen" : "Einstufung", onclick: () => { gwEarStop(); if (g.placed) delete g.placed[inst]; gwUI.place = null; gwRender(); } }));
+  v.append(head);
+  if (!g.placed?.[inst]) { gwViewPlace(v, inst); return; }
+  if (!gwCo.plan || gwCo.idx >= gwCo.plan.tasks.length) Object.assign(gwCo, { plan: gwCoPlan(inst), idx: 0, streak: 0, fails: 0, pos: 0, marks: null, msg: null });
+  v.append(el("div", { class: "box gwcoach", id: "gwCoBox" }));
+  gwCoRender(inst);
+}
+function gwCoRender(inst) {
+  const box = $("#gwCoBox"); if (!box) return; box.innerHTML = "";
+  const P = gwCo.plan, t = gwCoTask(), c = gwCoChord(); if (!t || !c) return;
+  const v = gwCoShape(inst, c);
+  box.append(el("div", { class: "row", style: "justify-content:space-between;align-items:baseline" }, el("h2", { text: P.title }), el("span", { class: "badge2", text: `Aufgabe ${gwCo.idx + 1} von ${P.tasks.length}` + (gwCo.okToday ? ` · heute ${gwCo.okToday}× sauber` : "") })));
+  box.append(el("div", { class: "gwbar" }, el("span", { style: `width:${Math.round((gwCo.idx + (t.type === "folge" ? gwCo.pos / t.seq.length : gwCo.streak / t.need)) / P.tasks.length * 100)}%` })));
+  const what = t.type === "griff" ? (gwKnows(inst, c) ? `Spiel ${gwName(c)} noch ${t.need - gwCo.streak}× sauber.` : `Neuer Griff: ${gwName(c)}. Greif ihn wie im Bild und schlag ihn an.`) : t.t;
+  const main = el("div", { class: "gwcoachmain" });
+  const left = el("div", { class: "gwbigdiag", id: "gwCoDiag" }, v ? gwDiagram(inst, v, { big: true, marks: gwCo.marks, name: gwName(c) }) : el("p", { class: "note", text: "kein Griff" }));
+  const right = el("div", { style: "display:grid;gap:10px;align-content:start" });
+  right.append(el("div", { class: "row", style: "align-items:baseline;gap:12px" }, el("span", { class: "cn big", text: gwName(c) }), t.type === "folge" && t.seq[gwCo.pos + 1] ? el("span", { class: "note", text: "danach " + gwName(t.seq[gwCo.pos + 1]) }) : ""), el("p", { style: "margin:0;font-size:17px", text: what }));
+  if (t.type === "griff") { const d = el("span", { class: "mdots" }); for (let k = 0; k < t.need; k++) d.append(el("i", { class: k < gwCo.streak ? "on" : "", style: "width:16px;height:16px" })); right.append(el("div", { class: "row", style: "gap:8px;align-items:center" }, el("span", { class: "note", text: "Saubere Anschläge:" }), d)); }
+  else { const sq = el("div", { class: "gwseq" }); t.seq.forEach((x, k) => sq.append(el("span", { class: k === gwCo.pos ? "now" : k < gwCo.pos ? "done" : "", text: gwName(x) }))); right.append(sq); }
+  main.append(left, right); box.append(main);
+  const listening = gwEar.on && !!live.stream && !gwEar.sbs;
+  const stt = el("div", { class: "status gwbigstatus" + (gwCo.msg ? " " + gwCo.msg.kind : ""), id: "gwCoStatus", text: gwCo.msg ? gwCo.msg.text : listening ? "● MAUS hört zu. Schlag den Griff an." : "Drück auf „MAUS hört zu“ und spiel. MAUS sagt dir sofort, ob es passt." });
+  box.append(stt);
+  const row = el("div", { class: "row" });
+  const mic = el("button", { class: "btn big " + (listening ? "rec on" : "primary"), type: "button", id: "gwCoMic" }, icon("mic"), el("span", { text: listening ? "MAUS hört zu … (Stopp)" : "MAUS hört zu" }));
+  mic.onclick = async () => { if (gwEar.on && live.stream) { gwEarStop(); gwCo.msg = null; gwCoRender(inst); return; } const ok = await gwCoListen(inst); if (!ok) { gwCo.msg = { kind: "err", text: NO_MIC + " Ohne Mikrofon: Drück „Klang sauber“, wenn alle Saiten klar klingen." }; } gwCoRender(inst); };
+  row.append(mic, el("button", { class: "btn", type: "button", onclick: () => v && gwStrum(inst, v) }, icon("play"), document.createTextNode("Anhören")));
+  row.append(el("button", { class: "btn", type: "button", text: "✓ Klang sauber", title: "Ohne Mikrofon selbst bestätigen", onclick: () => gwCoOutcome(inst, { ok: true, self: true, problems: [], marks: null }) }));
+  if (!GW_INST[inst].bass) row.append(el("button", { class: "btn", type: "button", text: "Saite für Saite prüfen", onclick: () => gwCoSbs(inst) }));
+  row.append(el("button", { class: "btn small", type: "button", text: "Überspringen", onclick: () => gwCoNext(inst, true) }));
+  box.append(row);
+  if (gwCo.fails >= 3 && t.type === "griff") { const easier = gwVoicings(inst, c).find(x => x.lvl < (v?.lvl || 9)); box.append(el("div", { class: "status", text: "Kleiner Tipp: Prüf die Saiten einzeln mit „Saite für Saite“. " + (easier ? "Oder nimm erst die leichtere Variante unter „Alle Griffe“." : "Lass dir Zeit, die Finger lernen das über Nacht.") })); }
+}
+async function gwCoListen(inst) {
+  return gwEarStart(res => {
+    if (gwCo.lock || currentTab !== "werkstatt") return; const c = gwCoChord(); if (!c) return;
+    const r = gwHearResult(inst, c, gwCoShape(inst, c), res); gwCoOutcome(inst, r);
+  }, st => { const s = $("#gwCoStatus"); if (!s || gwCo.lock) return; if (st === "listen") { s.className = "status gwbigstatus"; s.textContent = "Ich höre …"; } else if (st === "wait" && !gwCo.msg) { s.className = "status gwbigstatus"; s.textContent = "● MAUS hört zu. Schlag den Griff an."; } });
+}
+function gwCoOutcome(inst, r) {
+  const t = gwCoTask(), c = gwCoChord(); if (!t || !c) return;
+  const fb = r.self ? { kind: "ok", text: "Prima!" } : gwFeedback(inst, c, r);
+  gwCo.marks = r.marks && r.v && r.v !== gwCoShape(inst, c) ? null : r.marks;
+  if (r.quiet) { gwCo.msg = fb; gwCoRender(inst); return; }
+  logActivity("gwhear", !!r.ok, gwName(c));
+  if (!r.ok) { gwCo.fails++; if (t.type === "griff") gwCo.streak = Math.max(0, gwCo.streak - 1); gwCo.msg = fb; gwCoRender(inst); return; }
+  gwCo.okToday++; gwCo.fails = 0;
+  if (t.type === "griff") {
+    gwCo.streak++; gwCredit(inst, c, r.self ? "selbst" : "MAUS hört zu");
+    if (gwCo.streak >= t.need) { gwMaster(inst, c, "MAUS hört zu"); gwCo.msg = { kind: "ok", text: `${fb.text} ${gwName(c)} sitzt! Weiter geht's …` }; gwCoRender(inst); gwCoNext(inst); return; }
+    gwCo.msg = { kind: "ok", text: `${fb.text} Noch ${t.need - gwCo.streak}× zur Sicherheit.` }; gwCoRender(inst); return;
+  }
+  gwCo.pos++;
+  if (gwCo.pos >= t.seq.length) { gwCo.msg = { kind: "ok", text: t.final ? "Die ganze Runde sauber gespielt!" : "Alle Wechsel geschafft!" }; gwCoRender(inst); gwCoNext(inst); return; }
+  gwCo.msg = { kind: "ok", text: `${gwName(c)} ✓ Jetzt ${gwName(t.seq[gwCo.pos])}.` }; gwCo.marks = null; gwCoRender(inst);
+}
+function gwCoNext(inst, skip) {
+  gwCo.lock = true;
+  setTimeout(() => {
+    gwCo.lock = false; const P = gwCo.plan; if (!P) return;
+    gwCo.idx++; Object.assign(gwCo, { streak: 0, fails: 0, pos: 0, marks: null, msg: null });
+    if (gwCo.idx >= P.tasks.length) {
+      if (P.stage >= 0 && !skip) celebrate(`Etappe „${GW_STAGES[inst][P.stage].t}“ komplett!`);
+      gwCo.plan = gwCoPlan(inst); gwCo.idx = 0;
+      const L = gwLevel(inst); gwCo.msg = { kind: "ok", text: gwCo.plan.stage >= 0 ? `Weiter mit der nächsten Etappe: ${gwCo.plan.title}. Dein Niveau: ${L.name}.` : "Alle Etappen geschafft! Jetzt üben wir deine Lieder und Favoriten." };
+    }
+    gwStatsRender(); if (currentTab === "werkstatt" && gwUI.view === "ueben") gwRender();
+  }, skip ? 0 : 1500);
+}
+function gwCoSbs(inst) {
+  const c = gwCoChord(), v = gwCoShape(inst, c); if (!v) return;
+  const go = () => gwSbsStart(inst, v, (s, txt, ok) => { gwCo.marks = s.marks.slice(); gwCo.msg = { kind: ok === false ? "err" : ok ? "ok" : "", text: txt }; gwCoRender(inst); }, (s, bad) => { gwCo.marks = s.marks.slice(); gwCo.msg = { kind: bad.length ? "err" : "ok", text: (gwCo.msg?.text || "") + (bad.length ? ` Übe die markierte${bad.length > 1 ? "n" : ""} Saite${bad.length > 1 ? "n" : ""} und schlag dann wieder alle an.` : " Alle Saiten stimmen! Jetzt alle zusammen anschlagen.") }; gwCoRender(inst); });
+  if (gwEar.on && live.stream) { go(); return; }
+  gwCoListen(inst).then(ok => { if (!ok) { gwCo.msg = { kind: "err", text: NO_MIC }; gwCoRender(inst); return; } go(); });
+}
+
+/* ---------- focus box: MAUS listens to the chord you picked ---------- */
+let gwFocusMarks = null;
+function gwFocusListen(inst, c, v) {
+  if (gwEar.on && live.stream) { gwEarStop(); setStatus("#gwFStatus", "Zuhören beendet."); $("#gwFMic")?.classList.remove("on"); return; }
+  setStatus("#gwFStatus", "Ich starte das Mikrofon …");
+  let last = 0;
+  gwEarStart(res => {
+    if (!$("#gwFStatus") || !gwUI.focus || gwKey(gwUI.focus) !== gwKey(c)) { gwEarStop(); return; }
+    const r = gwHearResult(inst, c, v, res), fb = gwFeedback(inst, c, r);
+    const d = $("#gwFocus .gwbigdiag"); if (d && r.marks?.length && (!r.v || r.v === v)) d.replaceChildren(gwDiagram(inst, v, { big: true, marks: r.marks, name: gwName(c) }));
+    let txt = fb.text;
+    if (r.ok && Date.now() - last > 2000) { last = Date.now(); const n = gwCredit(inst, c, "MAUS hört zu"); txt += n >= 3 ? " Der Griff sitzt." : ` Noch ${3 - n}× bis „sitzt“.`; gwRefresh(true); }
+    setStatus("#gwFStatus", txt, fb.kind);
+  }, st => { if (st === "listen" && $("#gwFStatus")) setStatus("#gwFStatus", "Ich höre …"); }).then(ok => {
+    if (!ok) { setStatus("#gwFStatus", NO_MIC + " Ohne Mikrofon: Drück „Klappt“, wenn der Griff sauber klingt.", "err"); return; }
+    $("#gwFMic")?.classList.add("on"); if (!$("#gwFStatus").classList.contains("ok")) setStatus("#gwFStatus", "● MAUS hört zu. Schlag den Griff an. Ich sage dir, welche Saite noch nicht passt.");
+  });
 }
 
 init();
